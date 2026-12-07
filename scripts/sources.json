@@ -1,0 +1,52 @@
+{
+  "_comment": "Endpoints verified reachable on 2026-12-07. Aggregators need no credentials. Adzuna and Jooble are optional and activate only when their env vars are set.",
+  "aggregators": {
+    "arbeitnow": {
+      "enabled": true,
+      "url": "https://www.arbeitnow.com/api/job-board-api",
+      "max_pages": 12,
+      "note": "Pan-European board, strongest in DE/AT/CH/NL. 300 jobs per page, hourly refresh. Please keep max_pages modest - the operator asks that the free API not be abused."
+    },
+    "remotive": {
+      "enabled": true,
+      "url": "https://remotive.com/api/remote-jobs",
+      "note": "Remote-only. Filtered down to EU-eligible postings by candidate_required_location."
+    },
+    "jobicy": {
+      "enabled": true,
+      "url": "https://jobicy.com/api/v2/remote-jobs?count=100",
+      "note": "Remote-only. Filtered by jobGeo."
+    },
+    "himalayas": {
+      "enabled": true,
+      "url": "https://himalayas.app/jobs/api?limit=100",
+      "note": "Remote-only. Filtered by locationRestrictions."
+    },
+    "adzuna": {
+      "enabled": true,
+      "requires_env": ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"],
+      "countries": ["de", "fr", "nl", "it", "es", "pl", "at", "be"],
+      "note": "Free developer key at https://developer.adzuna.com. Aggregates national job boards per country - by far the biggest coverage gain if you add a key."
+    },
+    "jooble": {
+      "enabled": true,
+      "requires_env": ["JOOBLE_API_KEY"],
+      "countries": ["de", "fr", "nl", "es", "it", "pl", "se", "ie"],
+      "note": "Free key at https://jooble.org/api/about"
+    }
+  },
+  "ats_boards": {
+    "_comment": "Company career sites read through their ATS public API. Global employers are included because the EU filter keeps only their EU/EEA openings. Add your own targets here - that is the main way to widen coverage.",
+    "greenhouse": [
+      "wise", "n26", "scout24", "adyen", "hellofresh", "raisin", "celonis",
+      "contentful", "solarisbank", "dataiku", "algolia", "mirakl", "sumup",
+      "datadog", "wolt"
+    ],
+    "lever": [
+      "spotify", "swile", "pigment", "360learning"
+    ],
+    "ashby": [
+      "ramp", "elevenlabs", "lovable", "synthesia", "multiverse", "tractable"
+    ]
+  }
+}

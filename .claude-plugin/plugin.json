@@ -1,0 +1,22 @@
+{
+  "name": "eu-job-finder",
+  "displayName": "EU Job Finder",
+  "version": "1.0.0",
+  "description": "Finds jobs in the EU/EEA that match your CV and cover letter. Pulls live openings from public job-board APIs and company ATS boards (Greenhouse, Lever, Ashby), scores each against your profile, drops courses, bootcamps and training adverts, and writes one apply-ready URL per row into apply.txt.",
+  "author": {
+    "name": "Alp Ozturk"
+  },
+  "license": "MIT",
+  "keywords": [
+    "job search",
+    "jobs",
+    "eu",
+    "europe",
+    "cv matching",
+    "resume matching",
+    "data jobs",
+    "job board",
+    "ats",
+    "apply"
+  ]
+}

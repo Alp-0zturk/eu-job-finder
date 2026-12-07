@@ -1,0 +1,620 @@
+#!/usr/bin/env python3
+"""
+jobfind.py - find EU/EEA job openings matching a CV profile and write them to apply.txt.
+
+Runs with no credentials. Optional extra coverage if these env vars are set:
+    ADZUNA_APP_ID / ADZUNA_APP_KEY   free key: https://developer.adzuna.com
+    JOOBLE_API_KEY                   free key: https://jooble.org/api/about
+
+PRIVACY: only generic role keywords ("data analyst", "data engineer") are sent to
+the job boards. Your name, email, phone number and CV text are never transmitted.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import ssl
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+# Keep sibling imports working under `python3 -I`, which does not add the
+# script's own directory to sys.path.
+if str(HERE) not in sys.path:
+    sys.path.insert(0, str(HERE))
+
+import filters  # noqa: E402
+import geo  # noqa: E402
+from scoring import score_job, strip_html  # noqa: E402
+
+PLUGIN_ROOT = HERE.parent
+UA = "eu-job-finder/1.0 (+personal job search; contact via the site you are reading)"
+TIMEOUT = 45
+
+
+# --------------------------------------------------------------------------- #
+# HTTP
+# --------------------------------------------------------------------------- #
+def _ssl_context():
+    """Build a verifying SSL context that works on a stock macOS Python.
+
+    Framework builds of Python ship without a populated trust store until
+    "Install Certificates.command" is run, so fall back to certifi and then to
+    the system bundle that curl uses. Verification stays on in every case.
+    """
+    for cafile in (
+        os.environ.get("SSL_CERT_FILE"),
+        _certifi_path(),
+        "/etc/ssl/cert.pem",
+        "/usr/local/etc/openssl/cert.pem",
+    ):
+        if cafile and Path(cafile).exists():
+            try:
+                return ssl.create_default_context(cafile=cafile)
+            except Exception:  # noqa: BLE001
+                continue
+    return ssl.create_default_context()
+
+
+def _certifi_path():
+    try:
+        import certifi
+        return certifi.where()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+SSL_CTX = _ssl_context()
+
+
+def http_json(url, data=None, headers=None, retries=2):
+    req_headers = {"User-Agent": UA, "Accept": "application/json"}
+    if headers:
+        req_headers.update(headers)
+    body = None
+    if data is not None:
+        body = json.dumps(data).encode()
+        req_headers["Content-Type"] = "application/json"
+
+    last = None
+    for attempt in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, data=body, headers=req_headers)
+            with urllib.request.urlopen(req, timeout=TIMEOUT, context=SSL_CTX) as resp:
+                return json.loads(resp.read().decode("utf-8", "replace"))
+        except Exception as exc:  # noqa: BLE001 - any failure means "skip this source"
+            last = exc
+            if attempt < retries:
+                time.sleep(1.5 * (attempt + 1))
+    raise RuntimeError(f"{type(last).__name__}: {last}")
+
+
+# Arbeitnow runs one national domain per market; the domain is a reliable
+# country hint when the location string itself names only a small town.
+ARBEITNOW_DOMAIN_COUNTRY = {
+    ".com": "germany", ".de": "germany", ".nl": "netherlands",
+    ".fr": "france", ".ch": "switzerland", ".at": "austria",
+    ".be": "belgium", ".es": "spain", ".it": "italy", ".pl": "poland",
+    ".se": "sweden", ".dk": "denmark", ".ie": "ireland", ".pt": "portugal",
+    ".fi": "finland", ".cz": "czechia", ".gr": "greece", ".ro": "romania",
+}
+
+
+def arbeitnow_country(url):
+    try:
+        host = urllib.parse.urlsplit(url).netloc.lower()
+    except ValueError:
+        return None
+    for suffix, country in ARBEITNOW_DOMAIN_COUNTRY.items():
+        if host.endswith(suffix):
+            return country
+    return None
+
+
+def norm(source, company, title, location, url, description="", remote=False,
+         posted=None, salary=None, country_hint=None):
+    return {
+        "source": source,
+        "company": (company or "").strip(),
+        "title": (title or "").strip(),
+        "location": (location or "").strip(),
+        "url": (url or "").strip(),
+        "description": description or "",
+        "remote": bool(remote),
+        "posted": posted,
+        "salary": salary,
+        "country_hint": country_hint,
+    }
+
+
+# --------------------------------------------------------------------------- #
+# Aggregator sources
+# --------------------------------------------------------------------------- #
+def fetch_arbeitnow(cfg, log):
+    out = []
+    base = cfg["url"]
+    pages = int(cfg.get("max_pages", 8))
+    for page in range(1, pages + 1):
+        try:
+            data = http_json(f"{base}?page={page}")
+        except RuntimeError as exc:
+            log(f"  arbeitnow page {page} failed: {exc}")
+            break
+        rows = data.get("data") or []
+        if not rows:
+            break
+        for j in rows:
+            url = j.get("url")
+            out.append(norm(
+                "arbeitnow", j.get("company_name"), j.get("title"),
+                j.get("location"), url, j.get("description", ""),
+                str(j.get("remote")).lower() == "true", j.get("created_at"),
+                country_hint=arbeitnow_country(url),
+            ))
+        if not (data.get("links") or {}).get("next"):
+            break
+        time.sleep(0.6)  # the operator asks that this free API not be hammered
+    return out
+
+
+def fetch_remotive(cfg, log):
+    data = http_json(cfg["url"])
+    return [
+        norm("remotive", j.get("company_name"), j.get("title"),
+             j.get("candidate_required_location"), j.get("url"),
+             j.get("description", ""), True, j.get("publication_date"),
+             j.get("salary"))
+        for j in data.get("jobs", [])
+    ]
+
+
+def fetch_jobicy(cfg, log):
+    data = http_json(cfg["url"])
+    return [
+        norm("jobicy", j.get("companyName"), j.get("jobTitle"), j.get("jobGeo"),
+             j.get("url"), j.get("jobDescription") or j.get("jobExcerpt", ""),
+             True, j.get("pubDate"), j.get("annualSalaryMin"))
+        for j in data.get("jobs", [])
+    ]
+
+
+def fetch_himalayas(cfg, log):
+    data = http_json(cfg["url"])
+    out = []
+    for j in data.get("jobs", []):
+        restrictions = j.get("locationRestrictions") or []
+        loc = ", ".join(restrictions) if restrictions else "Worldwide"
+        out.append(norm(
+            "himalayas", j.get("companyName"), j.get("title"), loc,
+            j.get("applicationLink") or j.get("guid"), j.get("description", ""),
+            True, j.get("pubDate"), j.get("minSalary"),
+        ))
+    return out
+
+
+ADZUNA_COUNTRY = {
+    "de": "germany", "fr": "france", "nl": "netherlands", "it": "italy",
+    "es": "spain", "pl": "poland", "at": "austria", "be": "belgium",
+    "se": "sweden", "ie": "ireland", "pt": "portugal", "dk": "denmark",
+}
+
+
+def fetch_adzuna(cfg, log, queries):
+    app_id = os.environ.get("ADZUNA_APP_ID")
+    app_key = os.environ.get("ADZUNA_APP_KEY")
+    if not (app_id and app_key):
+        log("  adzuna skipped (set ADZUNA_APP_ID and ADZUNA_APP_KEY to enable)")
+        return []
+    out = []
+    for country in cfg.get("countries", []):
+        for q in queries:
+            params = urllib.parse.urlencode({
+                "app_id": app_id, "app_key": app_key, "results_per_page": 50,
+                "what": q, "max_days_old": 30, "content-type": "application/json",
+            })
+            url = f"https://api.adzuna.com/v1/api/jobs/{country}/search/1?{params}"
+            try:
+                data = http_json(url)
+            except RuntimeError as exc:
+                log(f"  adzuna {country}/{q!r} failed: {exc}")
+                continue
+            for j in data.get("results", []):
+                out.append(norm(
+                    "adzuna", (j.get("company") or {}).get("display_name"),
+                    j.get("title"), (j.get("location") or {}).get("display_name"),
+                    j.get("redirect_url"), j.get("description", ""), False,
+                    j.get("created"), j.get("salary_min"),
+                    country_hint=ADZUNA_COUNTRY.get(country),
+                ))
+            time.sleep(0.4)
+    return out
+
+
+def fetch_jooble(cfg, log, queries):
+    key = os.environ.get("JOOBLE_API_KEY")
+    if not key:
+        log("  jooble skipped (set JOOBLE_API_KEY to enable)")
+        return []
+    out = []
+    country_names = {
+        "de": "Germany", "fr": "France", "nl": "Netherlands", "es": "Spain",
+        "it": "Italy", "pl": "Poland", "se": "Sweden", "ie": "Ireland",
+    }
+    for code in cfg.get("countries", []):
+        for q in queries:
+            try:
+                data = http_json(
+                    f"https://jooble.org/api/{key}",
+                    data={"keywords": q, "location": country_names.get(code, code)},
+                )
+            except RuntimeError as exc:
+                log(f"  jooble {code}/{q!r} failed: {exc}")
+                continue
+            for j in data.get("jobs", []):
+                loc = j.get("location") or country_names.get(code, "")
+                if country_names.get(code, "").lower() not in loc.lower():
+                    loc = f"{loc}, {country_names.get(code, '')}"
+                out.append(norm(
+                    "jooble", j.get("company"), j.get("title"), loc,
+                    j.get("link"), j.get("snippet", ""), False, j.get("updated"),
+                    j.get("salary"),
+                    country_hint=country_names.get(code, "").lower() or None,
+                ))
+            time.sleep(0.4)
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Company ATS boards (public, no credentials)
+# --------------------------------------------------------------------------- #
+def fetch_greenhouse(slug, log):
+    data = http_json(
+        f"https://boards-api.greenhouse.io/v1/boards/{slug}/jobs?content=true")
+    out = []
+    for j in data.get("jobs", []):
+        offices = [o.get("name", "") for o in (j.get("offices") or [])]
+        loc = (j.get("location") or {}).get("name") or ", ".join(offices)
+        out.append(norm(
+            f"greenhouse:{slug}", slug, j.get("title"), loc,
+            j.get("absolute_url"), j.get("content", ""), False,
+            j.get("updated_at"),
+        ))
+    return out
+
+
+def fetch_lever(slug, log):
+    data = http_json(f"https://api.lever.co/v0/postings/{slug}?mode=json")
+    out = []
+    for j in data if isinstance(data, list) else []:
+        cat = j.get("categories") or {}
+        out.append(norm(
+            f"lever:{slug}", slug, j.get("text"), cat.get("location"),
+            j.get("hostedUrl"), j.get("descriptionPlain")
+            or j.get("additionalPlain", ""), cat.get("commitment") == "Remote",
+            j.get("createdAt"),
+        ))
+    return out
+
+
+def fetch_ashby(slug, log):
+    data = http_json(f"https://api.ashbyhq.com/posting-api/job-board/{slug}")
+    out = []
+    for j in data.get("jobs", []):
+        out.append(norm(
+            f"ashby:{slug}", j.get("organizationName") or slug, j.get("title"),
+            j.get("location") or ", ".join(
+                a.get("location", "") for a in (j.get("secondaryLocations") or [])),
+            j.get("jobUrl") or j.get("applyUrl"),
+            j.get("descriptionPlain") or j.get("descriptionHtml", ""),
+            bool(j.get("isRemote")), j.get("publishedAt"),
+        ))
+    return out
+
+
+ATS_FETCHERS = {
+    "greenhouse": fetch_greenhouse,
+    "lever": fetch_lever,
+    "ashby": fetch_ashby,
+}
+
+
+# --------------------------------------------------------------------------- #
+# Pipeline
+# --------------------------------------------------------------------------- #
+def canonical_url(url):
+    """Strip tracking noise so the same posting is not written twice."""
+    try:
+        parts = urllib.parse.urlsplit(url)
+    except ValueError:
+        return url
+    drop = {"utm_source", "utm_medium", "utm_campaign", "utm_content",
+            "utm_term", "ref", "source", "src", "gh_src", "lever-source"}
+    kept = [(k, v) for k, v in urllib.parse.parse_qsl(parts.query)
+            if k.lower() not in drop]
+    path = parts.path.rstrip("/")
+    return urllib.parse.urlunsplit(
+        (parts.scheme, parts.netloc.lower(), path,
+         urllib.parse.urlencode(kept), ""))
+
+
+def collect(sources, log, queries, only=None, max_pages=None):
+    jobs = []
+    stats = {}
+    agg = sources.get("aggregators", {})
+    handlers = {
+        "arbeitnow": lambda c: fetch_arbeitnow(c, log),
+        "remotive": lambda c: fetch_remotive(c, log),
+        "jobicy": lambda c: fetch_jobicy(c, log),
+        "himalayas": lambda c: fetch_himalayas(c, log),
+        "adzuna": lambda c: fetch_adzuna(c, log, queries),
+        "jooble": lambda c: fetch_jooble(c, log, queries),
+    }
+    for name, cfg in agg.items():
+        if name.startswith("_") or not cfg.get("enabled", True):
+            continue
+        if only and name not in only:
+            continue
+        if name == "arbeitnow" and max_pages:
+            cfg = dict(cfg, max_pages=max_pages)
+        log(f"  fetching {name} ...")
+        try:
+            got = handlers[name](cfg)
+        except Exception as exc:  # noqa: BLE001
+            log(f"  {name} FAILED: {type(exc).__name__}: {exc}")
+            stats[name] = 0
+            continue
+        stats[name] = len(got)
+        jobs.extend(got)
+        log(f"    {len(got)} postings")
+
+    ats = sources.get("ats_boards", {})
+    for provider, slugs in ats.items():
+        if provider.startswith("_"):
+            continue
+        if only and provider not in only and "ats" not in (only or []):
+            continue
+        fetcher = ATS_FETCHERS.get(provider)
+        if not fetcher:
+            continue
+        for slug in slugs:
+            try:
+                got = fetcher(slug, log)
+            except Exception as exc:  # noqa: BLE001
+                log(f"  {provider}:{slug} failed: {type(exc).__name__}")
+                continue
+            stats[f"{provider}:{slug}"] = len(got)
+            jobs.extend(got)
+            time.sleep(0.25)
+        log(f"  {provider}: {sum(v for k, v in stats.items() if k.startswith(provider))} postings "
+            f"from {len(slugs)} boards")
+    return jobs, stats
+
+
+def run(args):
+    def log(msg):
+        if not args.quiet:
+            print(msg, file=sys.stderr)
+
+    sources = json.loads((HERE / "sources.json").read_text())
+    profile_path = Path(args.profile) if args.profile else PLUGIN_ROOT / "config" / "profile.json"
+
+    # The CV is the origin point: given one, (re)build the profile from it first
+    # so the search always reflects the current CV.
+    if args.cv:
+        cmd = [sys.executable, "-I", str(HERE / "extract_profile.py"),
+               str(Path(args.cv).expanduser())]
+        if args.cover_letter:
+            cmd.append(str(Path(args.cover_letter).expanduser()))
+        cmd += ["-o", str(profile_path)]
+        for lang in (args.penalise_language or []):
+            cmd += ["--penalise-language", lang]
+        log(f"building profile from CV: {Path(args.cv).name}")
+        import subprocess
+        res = subprocess.run(cmd, capture_output=True, text=True)
+        if res.returncode != 0:
+            print(res.stdout + res.stderr, file=sys.stderr)
+            return res.returncode
+        log("  " + (res.stdout.strip().replace("\n", "\n  ")))
+
+    if not profile_path.exists():
+        print(f"ERROR: no profile at {profile_path}\n"
+              f"The CV is the starting point. Either:\n"
+              f"  python3 -I {HERE / 'jobfind.py'} --cv <cv-file> [--cover-letter <file>]\n"
+              f"or build the profile once, then re-run:\n"
+              f"  python3 -I {HERE / 'extract_profile.py'} <cv-file> [cover-letter]",
+              file=sys.stderr)
+        return 2
+    profile = json.loads(profile_path.read_text())
+    queries = profile.get("search_queries") or ["data analyst", "data scientist"]
+    min_score = args.min_score if args.min_score is not None else profile.get("min_score", 14)
+    level = args.level or profile.get("experience_level", "entry")
+    max_years = (args.max_years if args.max_years is not None
+                 else profile.get("max_years_experience", 3))
+
+    log(f"profile: {profile.get('label', profile_path.name)}")
+    if profile.get("cv_source"):
+        log(f"built from: {profile['cv_source']}")
+    log(f"zone: {args.zone}   min score: {min_score}")
+    log(f"level: {level} (max {max_years} years of experience demanded)")
+    log("collecting postings")
+
+    jobs, stats = collect(sources, log, queries, only=args.source or None,
+                          max_pages=args.max_pages)
+    log(f"\n{len(jobs)} postings collected; filtering")
+
+    counts = {"total": len(jobs), "dup": 0, "geo": 0, "junk": 0,
+              "too_senior": 0, "off_target": 0, "low_score": 0, "kept": 0}
+    seen = set()
+    kept = []
+    rejected_samples = {}
+
+    for job in jobs:
+        if not job["url"]:
+            counts["junk"] += 1
+            continue
+        key = canonical_url(job["url"])
+        dkey = (job["company"].lower(), job["title"].lower())
+        if key in seen or dkey in seen:
+            counts["dup"] += 1
+            continue
+        seen.add(key)
+        seen.add(dkey)
+
+        loc_text = f"{job['location']} {'remote' if job['remote'] else ''}"
+        ok, country, why = geo.classify(
+            loc_text, zone=args.zone,
+            allow_global_remote=args.include_global_remote,
+            keep_unknown=args.keep_unknown_location,
+            country_hint=job.get("country_hint"))
+        if not ok:
+            counts["geo"] += 1
+            rejected_samples.setdefault("geo", []).append(f"{job['title']} @ {job['location']} ({why})")
+            continue
+        job["country"] = country
+
+        reason = filters.reject_reason(job, allow_student_jobs=args.allow_student_jobs)
+        if reason:
+            counts["junk"] += 1
+            rejected_samples.setdefault("junk", []).append(f"{job['title']} ({reason})")
+            continue
+
+        reason = filters.seniority_reject_reason(job, level=level,
+                                                 max_years=max_years)
+        if reason:
+            counts["too_senior"] += 1
+            rejected_samples.setdefault("too_senior", []).append(
+                f"{job['title']} ({reason})")
+            continue
+
+        score, detail = score_job(job, profile,
+                                  require_title_match=not args.no_require_title)
+        if score is None:
+            counts["off_target"] += 1
+            continue
+        if score < min_score:
+            counts["low_score"] += 1
+            continue
+
+        job["score"] = score
+        job["detail"] = detail
+        job["canonical"] = key
+        kept.append(job)
+
+    kept.sort(key=lambda j: (-j["score"], j["company"]))
+    if args.limit:
+        kept = kept[: args.limit]
+    counts["kept"] = len(kept)
+
+    log("\nfilter results")
+    for k in ("total", "dup", "geo", "junk", "too_senior", "off_target",
+              "low_score", "kept"):
+        log(f"  {k:12} {counts[k]}")
+
+    if args.explain:
+        for bucket, items in rejected_samples.items():
+            log(f"\nsample rejects - {bucket}")
+            for s in items[:12]:
+                log(f"  - {s}")
+
+    out_path = Path(args.output).expanduser()
+    detail_path = out_path.with_name(out_path.stem + "_detail.tsv")
+
+    existing = []
+    existing_set = set()
+    if out_path.exists() and args.mode == "append":
+        for line in out_path.read_text().splitlines():
+            line = line.strip()
+            if line:
+                existing.append(line)
+                existing_set.add(canonical_url(line))
+
+    new_rows = [j for j in kept if j["canonical"] not in existing_set]
+
+    if args.dry_run:
+        log(f"\n[dry run] would write {len(new_rows)} new links to {out_path}")
+        for j in new_rows[:25]:
+            log(f"  {j['score']:6.1f}  {j['title'][:52]:54} {j['company'][:18]:20} "
+                f"{j['country'][:16]:18} {j['url']}")
+        return 0
+
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    if args.mode == "append":
+        lines = existing + [j["canonical"] for j in new_rows]
+    else:
+        lines = [j["canonical"] for j in kept]
+    out_path.write_text("\n".join(lines) + ("\n" if lines else ""))
+
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    header = ("score\ttitle\tcompany\tcountry\tlocation\tsource\tmatched\turl\n")
+    rows = [
+        "\t".join([
+            f"{j['score']:.1f}", j["title"].replace("\t", " "),
+            j["company"].replace("\t", " "), j.get("country", ""),
+            j["location"].replace("\t", " ")[:60], j["source"],
+            ",".join(j["detail"]["title_roles"] + j["detail"]["skills"][:6]),
+            j["canonical"],
+        ]) for j in kept
+    ]
+    detail_path.write_text(f"# generated {stamp}\n" + header + "\n".join(rows) + "\n")
+
+    log(f"\nwrote {len(new_rows)} new links ({len(lines)} rows total) -> {out_path}")
+    log(f"review table -> {detail_path}")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(
+        description="Find EU/EEA jobs matching your CV profile and write links to apply.txt.")
+    p.add_argument("-o", "--output", default="apply.txt",
+                   help="output file, one job URL per row (default: apply.txt)")
+    p.add_argument("--cv", help="path to your CV; rebuilds the matching profile from it "
+                                "before searching (the CV is the origin point)")
+    p.add_argument("--cover-letter", help="optional cover letter, used with --cv")
+    p.add_argument("--penalise-language", action="append",
+                   choices=["german", "french", "dutch"],
+                   help="with --cv: down-rank ads demanding fluency you lack (repeatable)")
+    p.add_argument("--profile", help="path to profile.json (default: plugin config/profile.json)")
+    p.add_argument("--level", choices=["entry", "entry-strict", "any"],
+                   help="experience level to keep. entry (default): drop senior/lead/"
+                        "principal titles and anything demanding more than --max-years. "
+                        "entry-strict: also require an explicit entry-level signal. "
+                        "any: no seniority filtering")
+    p.add_argument("--max-years", type=int,
+                   help="most years of experience a posting may demand (default 3)")
+    p.add_argument("--zone", choices=sorted(geo.ZONES), default="eea+ch",
+                   help="eu27 | eea (adds NO/IS/LI) | eea+ch (adds Switzerland). Default eea+ch")
+    p.add_argument("--min-score", type=float, help="relevance cutoff (default: profile min_score)")
+    p.add_argument("--limit", type=int, help="keep at most N best matches")
+    p.add_argument("--mode", choices=["append", "replace"], default="append",
+                   help="append new links to apply.txt, or rewrite it ranked by score")
+    p.add_argument("--source", action="append",
+                   help="restrict to one source (repeatable): arbeitnow, remotive, jobicy, "
+                        "himalayas, adzuna, jooble, greenhouse, lever, ashby")
+    p.add_argument("--max-pages", type=int, help="override arbeitnow page count")
+    p.add_argument("--include-global-remote", action="store_true",
+                   help="also keep worldwide-remote roles (EU-eligible but not EU-located)")
+    p.add_argument("--keep-unknown-location", action="store_true",
+                   help="keep postings whose location cannot be resolved")
+    p.add_argument("--allow-student-jobs", action="store_true",
+                   help="also keep roles needing current university enrollment "
+                        "(Werkstudent, Pflichtpraktikum, thesis). Internships are "
+                        "kept regardless")
+    p.add_argument("--no-require-title", action="store_true",
+                   help="do not require a target role in the job title (noisier)")
+    p.add_argument("--explain", action="store_true", help="print sample rejected postings")
+    p.add_argument("--dry-run", action="store_true", help="show results without writing files")
+    p.add_argument("-q", "--quiet", action="store_true")
+    args = p.parse_args(argv)
+    return run(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

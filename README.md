@@ -1,0 +1,205 @@
+# EU Job Finder
+
+A Claude Code plugin that starts from **your CV**, works out what you are a match for, finds
+**entry-level, graduate and internship** openings across the EU/EEA, and writes their
+application links into `apply.txt` — one URL per row, nothing else.
+
+Senior, lead and principal roles are dropped. So are courses, bootcamps, degree programmes and
+other learning adverts.
+
+## Install
+
+```bash
+/plugin marketplace add /Users/w/Desktop/DATA_JOB_SEARCH/eu-job-finder
+/plugin install eu-job-finder
+```
+
+Optional, only needed to read PDF CVs:
+
+```bash
+pip install pypdf
+```
+
+## Use
+
+**The CV is the origin point.** Every search is scored against a profile derived from it, so
+point the plugin at your CV first:
+
+```
+/eu-job-finder:job-profile ~/Desktop/my_cv.pdf ~/Downloads/cover_letter.pdf
+/eu-job-finder:find-jobs
+```
+
+The first command reads your CV and writes `config/profile.json` — the target roles, skills and
+weights everything else is matched against. The second runs the search and fills `apply.txt` in
+your current directory. After that, `/eu-job-finder:find-jobs` on its own is the whole routine:
+it appends only postings it has not seen before.
+
+You can also just ask: *"find me data jobs in the EU"* — the `eu-job-search` skill handles it.
+
+Without the plugin installed, the scripts run standalone. `--cv` does both steps at once, so
+the search always reflects the current CV:
+
+```bash
+python3 -I scripts/jobfind.py --cv ~/Desktop/my_cv.pdf \
+    --cover-letter ~/Downloads/cover_letter.pdf -o apply.txt --explain
+```
+
+Update your CV, re-run with `--cv`, and the profile is rebuilt before the search.
+
+## Output
+
+| File | Contents |
+|---|---|
+| `apply.txt` | the deliverable: one job URL per row, deduplicated, tracking parameters stripped |
+| `apply_detail.tsv` | same postings with score, title, company, country and matched keywords, for review |
+
+`apply.txt` is append-only by default, so a re-run never reshuffles a list you are working
+through. Use `--mode replace` to rewrite it ranked by relevance.
+
+## Experience level
+
+Only **entry-level, graduate and internship** roles are kept. Two things enforce this:
+
+- titles carrying `senior`, `sr`, `staff`, `principal`, `lead`, `head of`, `director`,
+  `manager`, `architect`, `expert`, `II`/`III`, `Leiter`, `erfahrene` are rejected outright
+- postings whose body demands more than 3 years of experience are rejected, read from English,
+  German, French, Dutch, Italian and Spanish phrasing
+
+Internships count as entry level and are kept — `Praktikum`, `stage`, `stagiaire`, `intern`.
+Roles needing **current university enrollment** are still dropped, because they are closed to
+graduates: `Werkstudent`, `Pflichtpraktikum`, thesis projects, PhD positions. Add
+`--allow-student-jobs` to keep them.
+
+| Flag | Behaviour |
+|---|---|
+| `--level entry` | default. Drops senior titles and >3-year demands; keeps postings that state no level |
+| `--level entry-strict` | additionally requires an explicit entry-level signal — a much shorter, cleaner list |
+| `--level any` | no seniority filtering |
+| `--max-years N` | change the experience ceiling (default 3) |
+
+`entry` is the default because most EU postings state no level at all; `entry-strict` typically
+returns a third as many rows, all of them explicitly junior. Try both and keep what suits you.
+
+## How it finds jobs
+
+**Layer 1 — public APIs (`scripts/jobfind.py`).** Queried directly, no credentials:
+
+| Source | Coverage |
+|---|---|
+| Arbeitnow | pan-European, strongest in DE/AT/CH/NL/FR; ~3,300 postings per run |
+| Remotive, Jobicy, Himalayas | remote roles, filtered to EU-eligible |
+| Greenhouse, Lever, Ashby | 25 company career sites read through their ATS APIs |
+| Adzuna *(optional key)* | national job boards across 8 EU countries |
+| Jooble *(optional key)* | further national coverage |
+
+**Layer 2 — web search.** LinkedIn, Indeed, StepStone, EURES and most national boards publish
+no open API and their terms disallow scraping, so `/eu-job-finder:find-jobs` has Claude search
+them and pass any individual postings through `scripts/add_links.py`, which re-checks and
+deduplicates them before they reach `apply.txt`.
+
+### Widening coverage
+
+The two things that help most:
+
+1. **A free Adzuna key** — the single biggest gain. Register at
+   <https://developer.adzuna.com>, then:
+   ```bash
+   export ADZUNA_APP_ID=...
+   export ADZUNA_APP_KEY=...
+   ```
+   A free Jooble key (<https://jooble.org/api/about>) adds more: `export JOOBLE_API_KEY=...`
+
+2. **Add target employers** to `scripts/sources.json` under `ats_boards`. Check a slug first:
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' https://boards-api.greenhouse.io/v1/boards/<slug>/jobs
+   curl -s -o /dev/null -w '%{http_code}\n' "https://api.lever.co/v0/postings/<slug>?mode=json"
+   curl -s -o /dev/null -w '%{http_code}\n' https://api.ashbyhq.com/posting-api/job-board/<slug>
+   ```
+   `200` means it works. This is how you aim the search at companies you actually want.
+
+## Filtering
+
+Every posting passes four gates. `--explain` shows what each one rejected and why.
+
+**Geography** (`scripts/geo.py`) resolves a free-text location to a country using country
+names and aliases, ~250 EU cities, and sub-national regions (`Bavaria`, `Île-de-France`,
+`Noord-Brabant`). It rejects namesake traps — `Paris, Texas` and `London, Ontario` do not
+pass as EU. Where a location is just a small town, the source's own country is used as a hint.
+Remote postings count when they name Europe, the EU or EMEA.
+
+Zones: `--zone eu27` (EU members only), `--zone eea` (adds Norway, Iceland, Liechtenstein),
+`--zone eea+ch` (adds Switzerland — the default).
+
+**Courses and learning adverts** (`scripts/filters.py`) — rejected by title, company and body
+text in English, German, French and Dutch: bootcamps, courses, masterclasses, certifications,
+degree programmes, `Weiterbildung`, `Umschulung`, `Ausbildung`, `duales Studium`, `opleiding`,
+`formation`, `alternance`, plus known course sellers (Udemy, Ironhack, StackFuel, Le Wagon,
+CareerFoundry and others). Also rejected: talent pools and speculative-application forms
+(`Initiativbewerbung`, `candidature spontanée`), and student-only roles such as `Werkstudent`
+and `Pflichtpraktikum` (keep them with `--allow-student-jobs`).
+
+**Experience level** (`scripts/filters.py`) drops anything above entry level, as described
+above.
+
+**Relevance** (`scripts/scoring.py`) scores each posting against `config/profile.json`:
+role titles dominate, skills add up to a cap, graduate/junior/internship titles gain, a long
+experience demand in the body costs points, and visa-sponsorship or relocation language earns a
+bonus. `min_title_role_weight` stops a generic
+title like *software engineer* qualifying on skill overlap alone. Raise `--min-score` for a
+shorter, sharper list.
+
+**Duplicates** are removed by canonical URL and by company+title, since the same posting often
+appears on several boards.
+
+## Tuning
+
+`config/profile.json` is meant to be edited. `extract_profile.py` only gives you a starting
+point — it detects which of ~200 skills and ~60 role titles appear in your CV, then adds the
+sibling roles of whichever family your CV belongs to.
+
+| Problem | Fix |
+|---|---|
+| Too few results | lower `--min-score`, add `--include-global-remote`, add employers to `sources.json`, add an Adzuna key |
+| Too many irrelevant results | raise `--min-score`, raise `min_title_role_weight`, delete unwanted keys from `role_titles` |
+| A role you would take is missing | `extract_profile.py --add-role "<title>"` |
+| Mid-level roles still appearing | use `--level entry-strict`, or lower `--max-years` |
+| You want senior roles too | `--level any`, and invert `seniority_boost` / `seniority_penalty` in the JSON |
+| Your CV changed | re-run with `--cv <path>`; the profile is rebuilt before the search |
+| Ads demanding German fluency | already down-ranked; drop `--penalise-language german` if you are fluent |
+
+## Privacy
+
+Only generic role keywords (`data analyst`, `data engineer`) are ever sent to a job board.
+Your name, email, phone number and CV text are never transmitted — `extract_profile.py` strips
+contact details before parsing, and `config/profile.json` contains none. Everything else stays
+on your machine.
+
+## Layout
+
+```
+eu-job-finder/
+├── .claude-plugin/plugin.json, marketplace.json
+├── commands/find-jobs.md, job-profile.md     # slash commands
+├── skills/eu-job-search/SKILL.md             # natural-language entry point
+├── config/profile.example.json               # template; your real profile is gitignored
+└── scripts/
+    ├── jobfind.py           # fetch, filter, score, write apply.txt
+    ├── extract_profile.py   # CV + cover letter -> profile.json
+    ├── add_links.py         # safely merge web-search finds into apply.txt
+    ├── geo.py               # EU/EEA location resolution
+    ├── filters.py           # course / non-vacancy rejection
+    ├── scoring.py           # relevance scoring
+    └── sources.json         # endpoints and target employers
+```
+
+## Limits worth knowing
+
+- Arbeitnow is the largest single source, so results skew toward Germany, France and the
+  Netherlands. An Adzuna key evens this out.
+- LinkedIn and Indeed are reachable only through the web-search layer, which finds fewer
+  postings than their own search pages would. There is no API that would change this.
+- Postings are deduplicated by URL and company+title, but the same job advertised with a
+  different title at a different source can still appear twice.
+- Courses are filtered by keyword. A course advert worded entirely like a job ad can slip
+  through; the pattern lists in `filters.py` are easy to extend when you spot one.

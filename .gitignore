@@ -1,0 +1,14 @@
+# Your own CV-derived profile stays local: it is generated from your CV and is
+# personal to you. Install the plugin, then run /eu-job-finder:job-profile to
+# create it. config/profile.example.json shows the shape.
+config/profile.json
+
+# Search output belongs to whoever ran the search.
+apply.txt
+apply_detail.tsv
+
+__pycache__/
+*.pyc
+.DS_Store
+.venv/
+venv/
