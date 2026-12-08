@@ -1,11 +1,11 @@
 {
-  "_comment": "Endpoints verified reachable on 2026-12-07. Aggregators need no credentials. Adzuna and Jooble are optional and activate only when their env vars are set.",
+  "_comment": "Endpoints verified reachable on 2026-12-08. Aggregators need no credentials. Adzuna and Jooble are optional and activate only when their env vars are set.",
   "aggregators": {
     "arbeitnow": {
       "enabled": true,
       "url": "https://www.arbeitnow.com/api/job-board-api",
       "max_pages": 12,
-      "note": "Pan-European board, strongest in DE/AT/CH/NL. 300 jobs per page, hourly refresh. Please keep max_pages modest - the operator asks that the free API not be abused."
+      "note": "Pan-European board, strongest in DE/AT/CH/NL/FR/UK. 300 jobs per page, hourly refresh. Please keep max_pages modest - the operator asks that the free API not be abused."
     },
     "remotive": {
       "enabled": true,
@@ -24,29 +24,100 @@
     },
     "adzuna": {
       "enabled": true,
-      "requires_env": ["ADZUNA_APP_ID", "ADZUNA_APP_KEY"],
-      "countries": ["de", "fr", "nl", "it", "es", "pl", "at", "be"],
-      "note": "Free developer key at https://developer.adzuna.com. Aggregates national job boards per country - by far the biggest coverage gain if you add a key."
+      "requires_env": [
+        "ADZUNA_APP_ID",
+        "ADZUNA_APP_KEY"
+      ],
+      "countries": [
+        "gb",
+        "de",
+        "fr",
+        "nl",
+        "it",
+        "es",
+        "pl",
+        "at",
+        "be",
+        "ch"
+      ],
+      "note": "Free developer key at https://developer.adzuna.com. Aggregates national job boards per country - by far the biggest coverage gain, and the main route to UK listings."
     },
     "jooble": {
       "enabled": true,
-      "requires_env": ["JOOBLE_API_KEY"],
-      "countries": ["de", "fr", "nl", "es", "it", "pl", "se", "ie"],
+      "requires_env": [
+        "JOOBLE_API_KEY"
+      ],
+      "countries": [
+        "uk",
+        "de",
+        "fr",
+        "nl",
+        "es",
+        "it",
+        "pl",
+        "se",
+        "no",
+        "dk",
+        "fi",
+        "ie",
+        "ch",
+        "at",
+        "cz"
+      ],
       "note": "Free key at https://jooble.org/api/about"
     }
   },
   "ats_boards": {
-    "_comment": "Company career sites read through their ATS public API. Global employers are included because the EU filter keeps only their EU/EEA openings. Add your own targets here - that is the main way to widen coverage.",
+    "_comment": "Company career sites read through their ATS public API. Global employers are included because the zone filter keeps only their in-zone openings. Add your own targets here - that is the main way to widen coverage.",
     "greenhouse": [
-      "wise", "n26", "scout24", "adyen", "hellofresh", "raisin", "celonis",
-      "contentful", "solarisbank", "dataiku", "algolia", "mirakl", "sumup",
-      "datadog", "wolt"
+      "adyen",
+      "n26",
+      "scout24",
+      "hellofresh",
+      "raisin",
+      "celonis",
+      "contentful",
+      "solarisbank",
+      "sumup",
+      "wolt",
+      "dataiku",
+      "algolia",
+      "mirakl",
+      "datadog",
+      "scandit",
+      "cognite",
+      "mentimeter",
+      "truecaller",
+      "wise",
+      "monzo",
+      "gocardless",
+      "deliveroo",
+      "cleo",
+      "tide",
+      "graphcore",
+      "cabify",
+      "typeform",
+      "wallapop"
     ],
     "lever": [
-      "spotify", "swile", "pigment", "360learning"
+      "spotify",
+      "swile",
+      "pigment",
+      "360learning",
+      "zopa"
     ],
     "ashby": [
-      "ramp", "elevenlabs", "lovable", "synthesia", "multiverse", "tractable"
+      "ramp",
+      "elevenlabs",
+      "lovable",
+      "synthesia",
+      "multiverse",
+      "tractable",
+      "quantexa",
+      "trainline",
+      "wayve",
+      "frontify",
+      "satispay"
     ]
   }
 }

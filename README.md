@@ -1,7 +1,7 @@
-# EU Job Finder
+# Europe Job Finder
 
 A Claude Code plugin that starts from **your CV**, works out what you are a match for, finds
-**entry-level, graduate and internship** openings across the EU/EEA, and writes their
+**entry-level, graduate and internship** openings across **Europe**, and writes their
 application links into `apply.txt` — one URL per row, nothing else.
 
 Senior, lead and principal roles are dropped. So are courses, bootcamps, degree programmes and
@@ -57,6 +57,37 @@ Update your CV, re-run with `--cv`, and the profile is rebuilt before the search
 `apply.txt` is append-only by default, so a re-run never reshuffles a list you are working
 through. Use `--mode replace` to rewrite it ranked by relevance.
 
+## Countries covered
+
+The default `europe` zone covers the whole continent — 50 countries:
+
+- **UK & Ireland** — United Kingdom, Ireland
+- **Western Europe** — France, Germany, Austria, Switzerland, Netherlands, Belgium,
+  Luxembourg, Liechtenstein, Monaco, Andorra
+- **Nordics** — Sweden, Norway, Denmark, Finland, Iceland, Faroe Islands
+- **Southern Europe** — Spain, Portugal, Italy, Greece, Malta, Cyprus, San Marino,
+  Vatican City, Gibraltar
+- **Central & Eastern Europe** — Poland, Czechia, Slovakia, Slovenia, Hungary, Romania,
+  Bulgaria, Croatia, Estonia, Latvia, Lithuania
+- **Western Balkans & Eastern Europe** — Serbia, Bosnia and Herzegovina, North Macedonia,
+  Montenegro, Albania, Kosovo, Moldova, Ukraine, Turkey
+- **Crown dependencies** — Jersey, Guernsey, Isle of Man
+
+| Zone | Covers |
+|---|---|
+| `--zone europe` | **default** — everything above |
+| `--zone eu+uk` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland + UK |
+| `--zone eea+ch` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland |
+| `--zone eea` | EU 27 + Norway, Iceland, Liechtenstein |
+| `--zone eu27` | EU member states only |
+| `--zone all-europe` | `europe` plus Russia and Belarus |
+
+Russia and Belarus are recognised as European but sit outside the default zone, because
+applying there is impractical for most people. `--zone all-europe` includes them.
+
+Remote postings count when they name Europe, the EU, EMEA, the Nordics, Benelux, DACH or the
+Baltics. `--include-global-remote` also keeps worldwide-remote roles.
+
 ## Experience level
 
 Only **entry-level, graduate and internship** roles are kept. Two things enforce this:
@@ -87,11 +118,11 @@ returns a third as many rows, all of them explicitly junior. Try both and keep w
 
 | Source | Coverage |
 |---|---|
-| Arbeitnow | pan-European, strongest in DE/AT/CH/NL/FR; ~3,300 postings per run |
+| Arbeitnow | pan-European, strongest in DE/AT/CH/NL/FR/UK; ~3,300 postings per run |
 | Remotive, Jobicy, Himalayas | remote roles, filtered to EU-eligible |
-| Greenhouse, Lever, Ashby | 25 company career sites read through their ATS APIs |
-| Adzuna *(optional key)* | national job boards across 8 EU countries |
-| Jooble *(optional key)* | further national coverage |
+| Greenhouse, Lever, Ashby | 44 company career sites across the UK, DACH, Benelux, France, Nordics and Southern Europe |
+| Adzuna *(optional key)* | national job boards across 10 countries including the **UK** |
+| Jooble *(optional key)* | 15 more countries including the Nordics and CEE |
 
 **Layer 2 — web search.** LinkedIn, Indeed, StepStone, EURES and most national boards publish
 no open API and their terms disallow scraping, so `/eu-job-finder:find-jobs` has Claude search
@@ -123,13 +154,11 @@ The two things that help most:
 Every posting passes four gates. `--explain` shows what each one rejected and why.
 
 **Geography** (`scripts/geo.py`) resolves a free-text location to a country using country
-names and aliases, ~250 EU cities, and sub-national regions (`Bavaria`, `Île-de-France`,
-`Noord-Brabant`). It rejects namesake traps — `Paris, Texas` and `London, Ontario` do not
-pass as EU. Where a location is just a small town, the source's own country is used as a hint.
-Remote postings count when they name Europe, the EU or EMEA.
-
-Zones: `--zone eu27` (EU members only), `--zone eea` (adds Norway, Iceland, Liechtenstein),
-`--zone eea+ch` (adds Switzerland — the default).
+names and aliases (`UK`, `Great Britain`, `Deutschland`, `Türkiye`), ~400 European cities, and
+sub-national regions (`Bavaria`, `Île-de-France`, `Berkshire`, `Noord-Brabant`). It rejects
+namesake traps — `Paris, Texas` and `London, Ontario` do not pass as European. Where a
+location is just a small town, the source's own country is used as a hint. See
+*Countries covered* above for the zones.
 
 **Courses and learning adverts** (`scripts/filters.py`) — rejected by title, company and body
 text in English, German, French and Dutch: bootcamps, courses, masterclasses, certifications,
@@ -195,8 +224,10 @@ eu-job-finder/
 
 ## Limits worth knowing
 
-- Arbeitnow is the largest single source, so results skew toward Germany, France and the
-  Netherlands. An Adzuna key evens this out.
+- Coverage is uneven across the continent. The UK, France, Germany, the Netherlands and
+  Sweden return plenty; the Nordics beyond Sweden, Central and Eastern Europe, and the
+  Balkans return little, because the free sources simply list fewer roles there. The zone
+  filter accepts them — there is just less to find. An Adzuna or Jooble key is the fix.
 - LinkedIn and Indeed are reachable only through the web-search layer, which finds fewer
   postings than their own search pages would. There is no API that would change this.
 - Postings are deduplicated by URL and company+title, but the same job advertised with a

@@ -4,9 +4,11 @@ argument-hint: "[extra jobfind.py flags, e.g. --zone eu27 --min-score 18 --mode 
 allowed-tools: Bash, Read, WebSearch, WebFetch
 ---
 
-# Find EU jobs and fill apply.txt
+# Find European jobs and fill apply.txt
 
-Run the EU job search and add every matching posting's link to `apply.txt`, one URL per row.
+Run the Europe-wide job search and add every matching posting's link to `apply.txt`, one URL
+per row. The default zone covers the UK, EU, EEA, Switzerland, the Nordics, the Balkans and
+Turkey.
 
 The user's **CV is the origin point**: the search is scored against the profile derived from it,
 and only **entry-level, graduate and internship** roles are kept.
@@ -48,14 +50,18 @@ additionally requires an explicit entry-level signal. `--level any` turns the ga
 
 ## 3. Cover the boards that have no API
 
-The APIs in `sources.json` do not include LinkedIn, Indeed, StepStone, Welcome to the Jungle,
-EURES or most national boards: they publish no open API and their terms disallow scraping.
-Cover them with web search instead.
+The APIs in `sources.json` do not include LinkedIn, Indeed, StepStone, Reed, Totaljobs,
+Welcome to the Jungle, EURES or most national boards: they publish no open API and their terms
+disallow scraping. Cover them with web search instead.
+
+Coverage from the free APIs is thin for the Nordics beyond Sweden, Central and Eastern Europe,
+and the Balkans. If the user wants roles there, lean harder on web search for those countries.
 
 Use the `search_queries` from `profile.json` and run searches combining each query with EU
 locations and with site-restricted queries, for example:
 
 - `site:eures.europa.eu data analyst Germany`
+- `graduate data analyst jobs London`
 - `site:welcometothejungle.com data scientist Paris`
 - `site:join.com data engineer Berlin`
 - `"data analyst" jobs Amsterdam visa sponsorship`
@@ -74,7 +80,8 @@ printf '%s\n' <url1> <url2> ... | python3 -I "${CLAUDE_PLUGIN_ROOT}/scripts/add_
 A link goes in `apply.txt` only if all of these hold:
 
 - it is a single job posting, not a search page, a company careers index or a board category
-- the role is in the EU/EEA (or Switzerland, unless the user asked for `--zone eu27`)
+- the role is in Europe — the UK, EU, EEA, Switzerland, Nordics, Balkans or Turkey — unless
+  the user narrowed it with `--zone`
 - it is **entry level, graduate or internship** — reject anything titled senior, lead, staff,
   principal, head, director, manager or architect, and anything asking for more than about
   three years of experience

@@ -100,11 +100,17 @@ def http_json(url, data=None, headers=None, retries=2):
 # Arbeitnow runs one national domain per market; the domain is a reliable
 # country hint when the location string itself names only a small town.
 ARBEITNOW_DOMAIN_COUNTRY = {
-    ".com": "germany", ".de": "germany", ".nl": "netherlands",
-    ".fr": "france", ".ch": "switzerland", ".at": "austria",
-    ".be": "belgium", ".es": "spain", ".it": "italy", ".pl": "poland",
-    ".se": "sweden", ".dk": "denmark", ".ie": "ireland", ".pt": "portugal",
-    ".fi": "finland", ".cz": "czechia", ".gr": "greece", ".ro": "romania",
+    ".co.uk": "united kingdom", ".uk": "united kingdom",
+    ".de": "germany", ".nl": "netherlands", ".fr": "france",
+    ".ch": "switzerland", ".at": "austria", ".be": "belgium",
+    ".es": "spain", ".it": "italy", ".pl": "poland", ".se": "sweden",
+    ".dk": "denmark", ".no": "norway", ".fi": "finland", ".ie": "ireland",
+    ".pt": "portugal", ".cz": "czechia", ".sk": "slovakia", ".si": "slovenia",
+    ".gr": "greece", ".ro": "romania", ".hu": "hungary", ".bg": "bulgaria",
+    ".hr": "croatia", ".lt": "lithuania", ".lv": "latvia", ".ee": "estonia",
+    ".lu": "luxembourg", ".rs": "serbia", ".tr": "turkey",
+    # .com is the original German board, so it is checked last.
+    ".com": "germany",
 }
 
 
@@ -113,9 +119,9 @@ def arbeitnow_country(url):
         host = urllib.parse.urlsplit(url).netloc.lower()
     except ValueError:
         return None
-    for suffix, country in ARBEITNOW_DOMAIN_COUNTRY.items():
+    for suffix in sorted(ARBEITNOW_DOMAIN_COUNTRY, key=len, reverse=True):
         if host.endswith(suffix):
-            return country
+            return ARBEITNOW_DOMAIN_COUNTRY[suffix]
     return None
 
 
@@ -201,9 +207,9 @@ def fetch_himalayas(cfg, log):
 
 
 ADZUNA_COUNTRY = {
-    "de": "germany", "fr": "france", "nl": "netherlands", "it": "italy",
-    "es": "spain", "pl": "poland", "at": "austria", "be": "belgium",
-    "se": "sweden", "ie": "ireland", "pt": "portugal", "dk": "denmark",
+    "gb": "united kingdom", "de": "germany", "fr": "france",
+    "nl": "netherlands", "it": "italy", "es": "spain", "pl": "poland",
+    "at": "austria", "be": "belgium", "ch": "switzerland",
 }
 
 
@@ -245,8 +251,12 @@ def fetch_jooble(cfg, log, queries):
         return []
     out = []
     country_names = {
-        "de": "Germany", "fr": "France", "nl": "Netherlands", "es": "Spain",
-        "it": "Italy", "pl": "Poland", "se": "Sweden", "ie": "Ireland",
+        "uk": "United Kingdom", "de": "Germany", "fr": "France",
+        "nl": "Netherlands", "es": "Spain", "it": "Italy", "pl": "Poland",
+        "se": "Sweden", "no": "Norway", "dk": "Denmark", "fi": "Finland",
+        "ie": "Ireland", "ch": "Switzerland", "at": "Austria",
+        "cz": "Czechia", "sk": "Slovakia", "si": "Slovenia", "pt": "Portugal",
+        "ro": "Romania", "hu": "Hungary", "gr": "Greece",
     }
     for code in cfg.get("countries", []):
         for q in queries:
@@ -589,8 +599,11 @@ def main(argv=None):
                         "any: no seniority filtering")
     p.add_argument("--max-years", type=int,
                    help="most years of experience a posting may demand (default 3)")
-    p.add_argument("--zone", choices=sorted(geo.ZONES), default="eea+ch",
-                   help="eu27 | eea (adds NO/IS/LI) | eea+ch (adds Switzerland). Default eea+ch")
+    p.add_argument("--zone", choices=sorted(geo.ZONES), default=geo.DEFAULT_ZONE,
+                   help="europe (default): the whole continent including the UK, "
+                        "Nordics, Balkans and Turkey. Narrower: eu+uk (EU/EEA/CH "
+                        "plus the UK), eea+ch, eea, eu27. Wider: all-europe "
+                        "(adds Russia and Belarus)")
     p.add_argument("--min-score", type=float, help="relevance cutoff (default: profile min_score)")
     p.add_argument("--limit", type=int, help="keep at most N best matches")
     p.add_argument("--mode", choices=["append", "replace"], default="append",

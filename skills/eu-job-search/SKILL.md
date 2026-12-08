@@ -1,14 +1,14 @@
 ---
 name: eu-job-search
-description: Find entry-level, graduate and internship job openings in the EU/EEA that match the user's own CV and cover letter, and write the application links into apply.txt one per row. Use when the user asks to find or search for jobs, vacancies, openings, graduate roles or internships in Europe or the EU, to match jobs to their CV or resume, to analyse their CV for suitable roles, to fill or refresh apply.txt, to look for data, analytics, engineering or any other roles across European job boards and company career sites, or to filter courses, training adverts or senior roles out of a job list. Also use when they ask which companies are hiring in a specific EU country for their profile.
+description: Find entry-level, graduate and internship job openings anywhere in Europe - the UK, EU, EEA, Switzerland, Nordics, Balkans and Turkey - that match the user's own CV and cover letter, and write the application links into apply.txt one per row. Use when the user asks to find or search for jobs, vacancies, openings, graduate roles or internships in Europe, the EU, the UK or any European country, to match jobs to their CV or resume, to analyse their CV for suitable roles, to fill or refresh apply.txt, to look for data, analytics, engineering or any other roles across European job boards and company career sites, or to filter courses, training adverts or senior roles out of a job list. Also use when they ask which companies are hiring in a specific EU country for their profile.
 license: MIT
 ---
 
-# EU job search
+# Europe job search
 
-Finds real **entry-level, graduate and internship** openings in the EU/EEA matched against the
-user's CV, and maintains `apply.txt` as a plain list of application links — one URL per row,
-nothing else.
+Finds real **entry-level, graduate and internship** openings across **Europe** — the UK, EU,
+EEA, Switzerland, the Nordics, the Balkans and Turkey — matched against the user's CV, and
+maintains `apply.txt` as a plain list of application links — one URL per row, nothing else.
 
 Everything runs locally. No credentials are required.
 
@@ -60,9 +60,12 @@ Useful flags on `jobfind.py`:
 | `--level entry-strict` | also require an explicit entry-level signal; a much shorter list |
 | `--level any` | no seniority filtering |
 | `--max-years N` | most years of experience a posting may demand (default 3) |
-| `--zone eu27` | EU member states only — excludes Norway, Iceland, Liechtenstein, Switzerland |
-| `--zone eea` | adds Norway, Iceland, Liechtenstein |
-| `--zone eea+ch` | adds Switzerland too (default) |
+| `--zone europe` | **default** — the whole continent: UK, EU, EEA, Switzerland, Nordics, Balkans, Turkey |
+| `--zone eu+uk` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland + UK |
+| `--zone eea+ch` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland |
+| `--zone eea` | EU 27 + Norway, Iceland, Liechtenstein |
+| `--zone eu27` | EU member states only |
+| `--zone all-europe` | `europe` plus Russia and Belarus |
 | `--min-score N` | relevance cutoff; raise it for a shorter, sharper list |
 | `--mode replace` | rewrite `apply.txt` ranked by score instead of appending new finds |
 | `--include-global-remote` | also keep worldwide-remote roles an EU resident could take |
@@ -117,7 +120,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://api.ashbyhq.com/posting-api/job
 ```
 
 A free Adzuna key (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`) is the single biggest coverage win — it
-aggregates national boards across eight EU countries. `JOOBLE_API_KEY` adds more.
+aggregates national boards across ten countries including the UK. `JOOBLE_API_KEY` adds
+fifteen more, including the Nordics and Central Europe, where the free sources are thinnest.
 
 ## Privacy
 

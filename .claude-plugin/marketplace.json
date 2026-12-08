@@ -1,6 +1,6 @@
 {
   "name": "eu-job-finder",
-  "description": "EU/EEA job discovery matched to your own CV and cover letter, written straight to apply.txt.",
+  "description": "Europe-wide job discovery (UK, EU, EEA, Switzerland, Nordics, Balkans) matched to your own CV, filtered to entry level, written straight to apply.txt.",
   "owner": {
     "name": "Alp Ozturk"
   },
