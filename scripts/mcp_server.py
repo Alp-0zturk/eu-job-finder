@@ -92,7 +92,9 @@ def tool_analyze_cv(params):
         params.get("add_skills") or [], [],
         float(params.get("min_score", 14)),
         params.get("label") or "profile from uploaded CV",
-        cv_name=params.get("cv_name") or "(uploaded in chat)",
+        cv_name=params.get("cv_name") or (
+            "CV text pasted in chat on "
+            + __import__("datetime").date.today().isoformat()),
         languages_known=known,
     )
     profile["min_title_role_weight"] = 8
