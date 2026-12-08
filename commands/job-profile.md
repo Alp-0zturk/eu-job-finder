@@ -27,8 +27,17 @@ and offer what you find rather than guessing.
 Reading a PDF needs `pypdf`. If the import fails, either `pip install pypdf` or ask the user
 for a `.txt`/`.docx` copy.
 
-Drop `--penalise-language` for a language the user is actually fluent in — it down-ranks ads
-demanding fluency they do not have.
+Languages are read from the CV's own language section. Check what was detected and correct it
+with `--language`, which is authoritative:
+
+```bash
+--language english:c2 --language turkish:native --language german:a2
+```
+
+Levels are `a1 a2 b1 b2 c1 c2 native`. Getting these right matters: a posting demanding a
+language above the stated level is rejected outright, so an understated level silently throws
+away reachable jobs, and an overstated one fills `apply.txt` with roles the user cannot do.
+Ask the user rather than guessing if the CV is vague.
 
 ## Review the result with the user
 
@@ -39,6 +48,7 @@ Read the generated `profile.json` and show them:
 - the `search_queries` that will be sent to keyword-based sources
 - `min_score`, the relevance cutoff
 - `experience_level` and `max_years_experience`, the entry-level gate
+- `languages_known`, the languages they speak and at what CEFR level
 
 Then check the obvious failure modes:
 

@@ -114,6 +114,64 @@ EXCLUDE_TITLES = [
     "kraftfahrer", "friseur", "monteur", "pflegehelfer", "servicetechniker",
 ]
 
+# How a CV words its own language levels, mapped onto CEFR.
+CV_LEVEL_WORDS = {
+    "native": "native", "mother tongue": "native", "mothertongue": "native",
+    "first language": "native", "bilingual": "native",
+    "fluent": "c1", "proficient": "c1", "advanced": "c1", "full professional": "c1",
+    "business fluent": "c1", "excellent": "c1", "very good": "c1",
+    "upper intermediate": "b2", "upper-intermediate": "b2", "good": "b2",
+    "working knowledge": "b2", "professional": "b2", "intermediate": "b1",
+    "conversational": "b1", "communicative": "b1",
+    "pre-intermediate": "a2", "pre intermediate": "a2", "elementary": "a2",
+    "basic": "a2", "basics": "a2", "beginner": "a2", "limited": "a2",
+    "a1": "a1", "a2": "a2", "b1": "b1", "b2": "b2", "c1": "c1", "c2": "c2",
+}
+
+CV_LANGUAGE_NAMES = [
+    "english", "turkish", "german", "french", "dutch", "spanish", "italian",
+    "portuguese", "swedish", "norwegian", "danish", "finnish", "polish",
+    "czech", "slovak", "hungarian", "romanian", "greek", "russian",
+    "ukrainian", "serbian", "croatian", "arabic", "chinese", "mandarin",
+    "japanese", "hebrew", "hindi", "urdu", "persian", "farsi",
+]
+
+
+def detect_languages(text):
+    """Read "Turkish (Native), English (Advanced), German (Pre-intermediate)".
+
+    Looks just after each language name for a level word or CEFR code. English
+    is floored at C1: the CV is written in English, so a lower reading is an
+    artefact of wording and would wrongly reject almost every posting.
+    """
+    hay = re.sub(r"\s+", " ", text.lower())
+    out = {}
+    for lang in CV_LANGUAGE_NAMES:
+        for m in re.finditer(r"(?<![a-z])" + lang + r"(?![a-z])", hay):
+            window = hay[m.end():m.end() + 60]
+            best = None
+            for word, level in CV_LEVEL_WORDS.items():
+                pos = window.find(word)
+                if pos != -1 and (best is None or pos < best[0]):
+                    best = (pos, level)
+            if best:
+                out[lang] = best[1]
+                break
+    # IELTS 7.0+ is C1/C2 territory.
+    m = re.search(r"ielts\D{0,12}(\d(?:\.\d)?)", hay)
+    if m:
+        try:
+            if float(m.group(1)) >= 7:
+                out["english"] = "c2"
+        except ValueError:
+            pass
+    if out.get("english") in (None, "a1", "a2", "b1", "b2"):
+        out["english"] = "c1"
+    if "mandarin" in out:
+        out["chinese"] = out.pop("mandarin")
+    return out
+
+
 LANGUAGE_PENALTY_TEMPLATES = {
     "german": {
         r"\b(fluent|native|business[- ]level|c1|c2)\s+german\b": -6,
@@ -190,7 +248,7 @@ def found_terms(text: str, taxonomy: dict) -> dict:
 
 
 def build_profile(cv_text, letter_text, extra_roles, extra_skills,
-                  languages, min_score, label, cv_name=""):
+                  languages, min_score, label, cv_name="", languages_known=None):
     combined = f"{cv_text}\n{letter_text}".lower()
 
     skills = found_terms(combined, SKILL_TAXONOMY)
@@ -232,6 +290,9 @@ def build_profile(cv_text, letter_text, extra_roles, extra_skills,
         "label": label,
         "generated_from": "CV + cover letter (contact details excluded)",
         "cv_source": cv_name,
+        # Languages you can work in, on the CEFR scale. A posting demanding a
+        # level above yours is rejected as a language barrier.
+        "languages_known": languages_known or {},
         "min_score": min_score,
         "skill_cap": 20,
         # Only entry-level work is wanted: senior/lead/principal titles and
@@ -267,6 +328,12 @@ def main(argv=None):
     p.add_argument("--penalise-language", action="append", default=[],
                    dest="languages", choices=["german", "french", "dutch"],
                    help="down-rank ads demanding fluency you do not have (repeatable)")
+    p.add_argument("--language", action="append", default=[], dest="known_languages",
+                   metavar="LANG:LEVEL",
+                   help="a language you speak and its CEFR level, e.g. "
+                        "--language english:c2 --language german:a2. Repeatable. "
+                        "Overrides what is detected in the CV. Levels: "
+                        "a1 a2 b1 b2 c1 c2 native")
     p.add_argument("--min-score", type=float, default=14.0,
                    help="relevance cutoff written into the profile (default 14)")
     p.add_argument("--level", choices=["entry", "entry-strict", "any"],
@@ -299,10 +366,21 @@ def main(argv=None):
         print("\n--- cover letter ---\n")
         print(letter_text)
 
+    detected = detect_languages(f"{cv_text}\n{letter_text}")
+    known = dict(detected)
+    for spec in args.known_languages:
+        lang, _, level = spec.partition(":")
+        lang = lang.strip().lower()
+        level = (level or "b2").strip().lower()
+        if level not in {"a1", "a2", "b1", "b2", "c1", "c2", "native"}:
+            sys.exit(f"ERROR: bad level {level!r} in --language {spec!r}. "
+                     "Use a1, a2, b1, b2, c1, c2 or native.")
+        known[lang] = level
+
     label = args.label or f"profile from {cv_path.name}"
     profile = build_profile(cv_text, letter_text, args.add_role, args.add_skill,
                             args.languages, args.min_score, label,
-                            cv_name=cv_path.name)
+                            cv_name=cv_path.name, languages_known=known)
     profile["min_title_role_weight"] = args.min_title_role_weight
     profile["experience_level"] = args.level
     profile["max_years_experience"] = args.max_years
@@ -319,6 +397,12 @@ def main(argv=None):
     print(f"  queries      : {', '.join(profile['search_queries'])}")
     print(f"  level        : {profile['experience_level']} "
           f"(max {profile['max_years_experience']} years demanded)")
+    print(f"  languages    : " + (", ".join(
+        f"{k} {v.upper()}" for k, v in profile["languages_known"].items())
+        or "(none detected - no language filtering)"))
+    if detected:
+        print(f"    detected in CV: " + ", ".join(
+            f"{k} {v.upper()}" for k, v in detected.items()))
     return 0
 
 

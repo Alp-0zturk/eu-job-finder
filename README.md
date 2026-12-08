@@ -4,8 +4,8 @@ A Claude Code plugin that starts from **your CV**, works out what you are a matc
 **entry-level, graduate and internship** openings across **Europe**, and writes their
 application links into `apply.txt` — one URL per row, nothing else.
 
-Senior, lead and principal roles are dropped. So are courses, bootcamps, degree programmes and
-other learning adverts.
+Senior, lead and principal roles are dropped. So are postings demanding a language you do not
+speak, and courses, bootcamps, degree programmes and other learning adverts.
 
 ## Install
 
@@ -87,6 +87,41 @@ applying there is impractical for most people. `--zone all-europe` includes them
 
 Remote postings count when they name Europe, the EU, EMEA, the Nordics, Benelux, DACH or the
 Baltics. `--include-global-remote` also keeps worldwide-remote roles.
+
+## Language barrier
+
+A posting that demands a language above the level you actually have is a real barrier, so it
+is **rejected**, not merely down-ranked. The levels you speak live in `config/profile.json`:
+
+```json
+"languages_known": { "english": "c2", "turkish": "native", "german": "a2" }
+```
+
+`extract_profile.py` reads these from the CV's own language section — "Turkish (Native),
+English (Advanced, IELTS 7.5), German (Pre-intermediate)" resolves to the three values above —
+and `--language german:b1` overrides any of them. Levels: `a1 a2 b1 b2 c1 c2 native`.
+
+What it understands, in English, German, French, Dutch, Swedish, Norwegian, Danish, Finnish,
+Polish, Czech, Spanish, Italian and more:
+
+| Posting says | Read as | With German at A2 |
+|---|---|---|
+| `fluent German required`, `verhandlungssichere Deutschkenntnisse`, `Deutsch C1` | C1 | rejected |
+| `gute Deutschkenntnisse sind Voraussetzung`, `German (B2)` | B2 | rejected |
+| `conversational German required` | B1 | rejected |
+| `Grundkenntnisse Deutsch`, `basic German` | A2 | kept |
+| `German is a plus`, `von Vorteil`, `meriterande`, `mile widziane` | not required | kept |
+| `you will support our German customers` | a mention, no level | kept |
+| `our working language is English`, `no German needed` | English is enough | kept |
+
+Three rules keep it honest:
+
+- a language named with **no level and no requirement wording** is a mention, not a demand
+- **optional wording wins** over a level: "fluent German is a plus" does not reject
+- a language you have at **C1 or above never blocks you** — at that point a "native speaker"
+  line is far more likely loose wording than a real barrier
+
+`--ignore-language-barrier` turns the filter off; `languages_known: {}` has the same effect.
 
 ## Experience level
 
@@ -185,6 +220,9 @@ and `Pflichtpraktikum` (keep them with `--allow-student-jobs`).
 **Experience level** (`scripts/filters.py`) drops anything above entry level, as described
 above.
 
+**Language** (`scripts/language.py`) drops postings demanding a language above your level, as
+described above.
+
 **Relevance** (`scripts/scoring.py`) scores each posting against `config/profile.json`:
 role titles dominate, skills add up to a cap, graduate/junior/internship titles gain, a long
 experience demand in the body costs points, and visa-sponsorship or relocation language earns a
@@ -209,6 +247,8 @@ sibling roles of whichever family your CV belongs to.
 | Mid-level roles still appearing | use `--level entry-strict`, or lower `--max-years` |
 | You want senior roles too | `--level any`, and invert `seniority_boost` / `seniority_penalty` in the JSON |
 | Your CV changed | re-run with `--cv <path>`; the profile is rebuilt before the search |
+| Your language level improved | `--language german:b2`, or edit `languages_known` |
+| Language filter too aggressive | `--ignore-language-barrier`, and check `--explain` for what it caught |
 | Ads demanding German fluency | already down-ranked; drop `--penalise-language german` if you are fluent |
 
 ## Privacy
@@ -232,7 +272,8 @@ eu-job-finder/
     ├── add_links.py         # safely merge web-search finds into apply.txt
     ├── setup_keys.py        # store and verify the optional Adzuna / Jooble keys
     ├── geo.py               # EU/EEA location resolution
-    ├── filters.py           # course / non-vacancy rejection
+    ├── filters.py           # course, non-vacancy and seniority rejection
+    ├── language.py          # CEFR language-requirement detection
     ├── scoring.py           # relevance scoring
     └── sources.json         # endpoints and target employers
 ```
@@ -250,3 +291,6 @@ eu-job-finder/
   different title at a different source can still appear twice.
 - Courses are filtered by keyword. A course advert worded entirely like a job ad can slip
   through; the pattern lists in `filters.py` are easy to extend when you spot one.
+- The language filter reads stated requirements, not the language the ad is written in. A
+  German-language ad that never states a German requirement is kept, which is usually right
+  for tech roles but not always. `--explain` shows every posting it rejected and why.

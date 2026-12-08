@@ -1,7 +1,11 @@
 {
-  "label": "EXAMPLE - data / ML graduate targeting entry-level EU roles",
+  "label": "EXAMPLE - data / ML graduate targeting entry-level European roles",
   "generated_from": "EXAMPLE FILE. Do not edit this one. Run /eu-job-finder:job-profile <your-cv> to generate config/profile.json from your own CV.",
   "cv_source": "(generated from your CV by extract_profile.py)",
+  "languages_known": {
+    "english": "c2",
+    "german": "a2"
+  },
   "min_score": 14.0,
   "skill_cap": 20,
   "experience_level": "entry",

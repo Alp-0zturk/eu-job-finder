@@ -44,6 +44,9 @@ The script prints a filter breakdown
 `apply_detail.tsv` with score, title, company and country for review. Read that breakdown and
 report it.
 
+`language` is the language-barrier gate: postings demanding a language above the level in
+`profile.json`'s `languages_known`. `--ignore-language-barrier` turns it off.
+
 `too_senior` is the entry-level gate: senior/lead/principal titles and postings demanding more
 than three years of experience. If the user wants a tighter list, `--level entry-strict`
 additionally requires an explicit entry-level signal. `--level any` turns the gate off.
@@ -85,6 +88,8 @@ A link goes in `apply.txt` only if all of these hold:
 - it is **entry level, graduate or internship** — reject anything titled senior, lead, staff,
   principal, head, director, manager or architect, and anything asking for more than about
   three years of experience
+- it does not demand a language above the user's level in `languages_known` — a stated
+  fluency requirement in a language they lack is a reason to leave it out
 - the work is plausibly a match for the profile's target roles
 - it is **not** a course, bootcamp, degree, apprenticeship, `Weiterbildung`, `Umschulung`,
   `Ausbildung`, `duales Studium`, traineeship-as-training, certification or any other

@@ -1,6 +1,6 @@
 ---
 name: eu-job-search
-description: Find entry-level, graduate and internship job openings anywhere in Europe - the UK, EU, EEA, Switzerland, Nordics, Balkans and Turkey - that match the user's own CV and cover letter, and write the application links into apply.txt one per row. Use when the user asks to find or search for jobs, vacancies, openings, graduate roles or internships in Europe, the EU, the UK or any European country, to match jobs to their CV or resume, to analyse their CV for suitable roles, to fill or refresh apply.txt, to look for data, analytics, engineering or any other roles across European job boards and company career sites, or to filter courses, training adverts or senior roles out of a job list. Also use when they ask which companies are hiring in a specific EU country for their profile.
+description: Find entry-level, graduate and internship job openings anywhere in Europe - the UK, EU, EEA, Switzerland, Nordics, Balkans and Turkey - that match the user's own CV and cover letter, filtered to the languages the user actually speaks, and write the application links into apply.txt one per row. Use when the user asks to find or search for jobs, vacancies, openings, graduate roles or internships in Europe, the EU, the UK or any European country, to match jobs to their CV or resume, to analyse their CV for suitable roles, to fill or refresh apply.txt, to look for data, analytics, engineering or any other roles across European job boards and company career sites, or to filter courses, training adverts or senior roles out of a job list. Also use when they ask which companies are hiring in a specific EU country for their profile.
 license: MIT
 ---
 
@@ -64,6 +64,7 @@ Useful flags on `jobfind.py`:
 | `--level entry-strict` | also require an explicit entry-level signal; a much shorter list |
 | `--level any` | no seniority filtering |
 | `--max-years N` | most years of experience a posting may demand (default 3) |
+| `--ignore-language-barrier` | keep postings demanding a language the user does not speak |
 | `--zone europe` | **default** — the whole continent: UK, EU, EEA, Switzerland, Nordics, Balkans, Turkey |
 | `--zone eu+uk` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland + UK |
 | `--zone eea+ch` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland |
@@ -88,6 +89,12 @@ projects, PhD positions — are not, because they are closed to graduates.
 
 Apply the same bar to anything web search turns up: if a posting is pitched at someone with
 five years behind them, leave it out.
+
+**Only roles the user can actually do in a language they speak.** `profile.json` holds
+`languages_known` on the CEFR scale, and a posting demanding a level above theirs is rejected.
+Optional wording ("German is a plus", "meriterande", "von Vorteil") does not reject, and a
+language they hold at C1+ never blocks them. Apply the same test to web-search finds: if an ad
+states a fluency requirement in a language they lack, leave it out.
 
 The user has also been explicit: **no courses or learning adverts.** `filters.py` rejects these by
 title, company and body text, in English, German, French and Dutch — bootcamps, courses,

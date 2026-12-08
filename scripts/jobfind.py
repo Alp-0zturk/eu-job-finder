@@ -33,6 +33,7 @@ if str(HERE) not in sys.path:
 
 import filters  # noqa: E402
 import geo  # noqa: E402
+import language  # noqa: E402
 from scoring import score_job, strip_html  # noqa: E402
 
 PLUGIN_ROOT = HERE.parent
@@ -524,6 +525,8 @@ def run(args):
     profile = json.loads(profile_path.read_text())
     queries = profile.get("search_queries") or ["data analyst", "data scientist"]
     min_score = args.min_score if args.min_score is not None else profile.get("min_score", 14)
+    languages_known = ({} if args.ignore_language_barrier
+                       else profile.get("languages_known") or {})
     level = args.level or profile.get("experience_level", "entry")
     max_years = (args.max_years if args.max_years is not None
                  else profile.get("max_years_experience", 3))
@@ -533,6 +536,11 @@ def run(args):
         log(f"built from: {profile['cv_source']}")
     log(f"zone: {args.zone}   min score: {min_score}")
     log(f"level: {level} (max {max_years} years of experience demanded)")
+    if languages_known:
+        log("languages: " + ", ".join(
+            f"{k} {str(v).upper()}" for k, v in languages_known.items()))
+    else:
+        log("languages: no language filter (none configured)")
     log("collecting postings")
 
     jobs, stats = collect(sources, log, queries, only=args.source or None,
@@ -540,7 +548,8 @@ def run(args):
     log(f"\n{len(jobs)} postings collected; filtering")
 
     counts = {"total": len(jobs), "dup": 0, "geo": 0, "junk": 0,
-              "too_senior": 0, "off_target": 0, "low_score": 0, "kept": 0}
+              "too_senior": 0, "language": 0, "off_target": 0,
+              "low_score": 0, "kept": 0}
     seen = set()
     kept = []
     rejected_samples = {}
@@ -583,6 +592,14 @@ def run(args):
                 f"{job['title']} ({reason})")
             continue
 
+        if languages_known:
+            reason = language.reject_reason(job, languages_known)
+            if reason:
+                counts["language"] += 1
+                rejected_samples.setdefault("language", []).append(
+                    f"{job['title']} ({reason})")
+                continue
+
         score, detail = score_job(job, profile,
                                   require_title_match=not args.no_require_title)
         if score is None:
@@ -603,8 +620,8 @@ def run(args):
     counts["kept"] = len(kept)
 
     log("\nfilter results")
-    for k in ("total", "dup", "geo", "junk", "too_senior", "off_target",
-              "low_score", "kept"):
+    for k in ("total", "dup", "geo", "junk", "too_senior", "language",
+              "off_target", "low_score", "kept"):
         log(f"  {k:12} {counts[k]}")
 
     if args.explain:
@@ -695,6 +712,9 @@ def main(argv=None):
                    help="also keep worldwide-remote roles (EU-eligible but not EU-located)")
     p.add_argument("--keep-unknown-location", action="store_true",
                    help="keep postings whose location cannot be resolved")
+    p.add_argument("--ignore-language-barrier", action="store_true",
+                   help="do not filter on language requirements, even when the "
+                        "profile lists the languages you speak")
     p.add_argument("--allow-student-jobs", action="store_true",
                    help="also keep roles needing current university enrollment "
                         "(Werkstudent, Pflichtpraktikum, thesis). Internships are "
