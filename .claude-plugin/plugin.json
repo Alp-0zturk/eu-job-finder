@@ -1,8 +1,8 @@
 {
   "name": "eu-job-finder",
   "displayName": "Europe Job Finder",
-  "version": "1.3.0",
-  "description": "Finds jobs across Europe - the UK, EU, EEA, Switzerland, the Nordics, the Balkans and Turkey - that match your CV and cover letter. Pulls live openings from public job-board APIs, Sweden's national job bank and 44 company ATS boards (Greenhouse, Lever, Ashby), keeps only entry-level, graduate and internship roles you can do in a language you speak, drops courses, bootcamps and training adverts, and writes one apply-ready URL per row into apply.txt.",
+  "version": "1.4.0",
+  "description": "Finds jobs across Europe - the UK, EU, EEA, Switzerland, the Nordics, the Balkans and Turkey - that match your CV and cover letter. Pulls live openings from public job-board APIs, Sweden's national job bank and 44 company ATS boards (Greenhouse, Lever, Ashby), keeps only entry-level, graduate and internship roles you can do in a language you speak, drops courses, bootcamps and training adverts, and writes one apply-ready URL per row into apply.txt. Includes an MCP server so Claude Desktop can do the same from an attached CV.",
   "author": {
     "name": "Alp Ozturk"
   },
@@ -22,6 +22,8 @@
     "ats",
     "apply",
     "language requirements",
-    "cefr"
+    "cefr",
+    "mcp",
+    "claude desktop"
   ]
 }

@@ -7,6 +7,40 @@ application links into `apply.txt` — one URL per row, nothing else.
 Senior, lead and principal roles are dropped. So are postings demanding a language you do not
 speak, and courses, bootcamps, degree programmes and other learning adverts.
 
+## Two ways to run it
+
+**Claude Desktop** (attach your CV in a chat) — the plugin's commands and skills are Claude
+Code features and do not run in the Desktop chat app, so Desktop talks to the same engine
+through an MCP server:
+
+```bash
+python3 -I scripts/install_claude_desktop.py                 # preview
+python3 -I scripts/install_claude_desktop.py --apply \
+    --output ~/Desktop/apply.txt                             # register it
+```
+
+Quit Claude Desktop completely, reopen it, then attach your CV and say *"find me entry-level
+data jobs in Europe"*. Claude reads the attachment, calls `analyze_cv` with its text, then
+`find_jobs`, and lists the matches with links. Only the `mcpServers` section of Claude
+Desktop's config is touched, a timestamped backup is written first, and
+`--remove` undoes it.
+
+The tools it exposes:
+
+| Tool | Does |
+|---|---|
+| `analyze_cv` | builds the match profile from your CV's text — **call first** |
+| `analyze_cv_file` | same, from a file path on the machine |
+| `find_jobs` | searches and returns ranked matches, and writes `apply.txt` |
+| `show_profile` | what the current profile targets |
+| `check_api_keys` | whether the optional Adzuna/Jooble keys are set |
+
+`find_jobs` takes one to two minutes. Reading a PDF needs `pypdf` installed for whichever
+interpreter you register (`pip install pypdf`); passing CV *text* needs nothing.
+
+**Claude Code** (terminal, IDE, or the desktop app's Code pane) — the full plugin with slash
+commands and the skill:
+
 ## Install
 
 ```bash
@@ -271,6 +305,8 @@ eu-job-finder/
     ├── extract_profile.py   # CV + cover letter -> profile.json
     ├── add_links.py         # safely merge web-search finds into apply.txt
     ├── setup_keys.py        # store and verify the optional Adzuna / Jooble keys
+    ├── mcp_server.py        # MCP server for Claude Desktop
+    ├── install_claude_desktop.py  # registers that server with Claude Desktop
     ├── geo.py               # EU/EEA location resolution
     ├── filters.py           # course, non-vacancy and seniority rejection
     ├── language.py          # CEFR language-requirement detection
@@ -291,6 +327,9 @@ eu-job-finder/
   different title at a different source can still appear twice.
 - Courses are filtered by keyword. A course advert worded entirely like a job ad can slip
   through; the pattern lists in `filters.py` are easy to extend when you spot one.
+- In Claude Desktop the CV is passed as text, so whatever Claude extracts from the attachment
+  is what gets parsed. A heavily designed CV (columns, graphics) can extract badly; check what
+  `analyze_cv` reports back, and use `analyze_cv_file` on the original if it looks wrong.
 - The language filter reads stated requirements, not the language the ad is written in. A
   German-language ad that never states a German requirement is kept, which is usually right
   for tech roles but not always. `--explain` shows every posting it rejected and why.

@@ -22,6 +22,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent import futures
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -71,27 +72,6 @@ def load_credentials(path=CREDENTIALS_FILE):
 # --------------------------------------------------------------------------- #
 # HTTP
 # --------------------------------------------------------------------------- #
-def _ssl_context():
-    """Build a verifying SSL context that works on a stock macOS Python.
-
-    Framework builds of Python ship without a populated trust store until
-    "Install Certificates.command" is run, so fall back to certifi and then to
-    the system bundle that curl uses. Verification stays on in every case.
-    """
-    for cafile in (
-        os.environ.get("SSL_CERT_FILE"),
-        _certifi_path(),
-        "/etc/ssl/cert.pem",
-        "/usr/local/etc/openssl/cert.pem",
-    ):
-        if cafile and Path(cafile).exists():
-            try:
-                return ssl.create_default_context(cafile=cafile)
-            except Exception:  # noqa: BLE001
-                continue
-    return ssl.create_default_context()
-
-
 def _certifi_path():
     try:
         import certifi
@@ -100,7 +80,40 @@ def _certifi_path():
         return None
 
 
-SSL_CTX = _ssl_context()
+def _ssl_contexts():
+    """Verifying SSL contexts to try, best candidate first.
+
+    Trust stores differ by interpreter: framework builds of Python ship with an
+    empty one until "Install Certificates.command" is run, while a virtualenv
+    carrying certifi uses a bundle that excludes any root an administrator
+    added to the system keychain. The system bundle therefore comes first - it
+    is what curl uses and it includes locally added roots - with certifi next
+    for interpreters that have no system bundle. Verification stays on in every
+    case; only the list of trusted roots varies.
+    """
+    contexts = []
+    seen = set()
+    for cafile in (
+        os.environ.get("SSL_CERT_FILE"),
+        "/etc/ssl/cert.pem",
+        "/private/etc/ssl/cert.pem",
+        _certifi_path(),
+        "/usr/local/etc/openssl/cert.pem",
+        "/opt/homebrew/etc/ca-certificates/cert.pem",
+    ):
+        if not cafile or cafile in seen or not Path(cafile).exists():
+            continue
+        seen.add(cafile)
+        try:
+            contexts.append((cafile, ssl.create_default_context(cafile=cafile)))
+        except Exception:  # noqa: BLE001
+            continue
+    contexts.append(("python default", ssl.create_default_context()))
+    return contexts
+
+
+SSL_CONTEXTS = _ssl_contexts()
+SSL_CTX = SSL_CONTEXTS[0][1]
 
 
 def http_json(url, data=None, headers=None, retries=2):
@@ -112,12 +125,32 @@ def http_json(url, data=None, headers=None, retries=2):
         body = json.dumps(data).encode()
         req_headers["Content-Type"] = "application/json"
 
+    global SSL_CTX
     last = None
     for attempt in range(retries + 1):
         try:
             req = urllib.request.Request(url, data=body, headers=req_headers)
             with urllib.request.urlopen(req, timeout=TIMEOUT, context=SSL_CTX) as resp:
                 return json.loads(resp.read().decode("utf-8", "replace"))
+        except urllib.error.URLError as exc:
+            last = exc
+            if isinstance(getattr(exc, "reason", None), ssl.SSLError) or \
+                    isinstance(exc, ssl.SSLError):
+                # The active trust store does not verify this host. Try the
+                # others once, and keep the one that works for later calls.
+                for name, ctx in SSL_CONTEXTS:
+                    if ctx is SSL_CTX:
+                        continue
+                    try:
+                        req = urllib.request.Request(url, data=body, headers=req_headers)
+                        with urllib.request.urlopen(req, timeout=TIMEOUT, context=ctx) as resp:
+                            data = json.loads(resp.read().decode("utf-8", "replace"))
+                        SSL_CTX = ctx
+                        return data
+                    except Exception:  # noqa: BLE001
+                        continue
+            if attempt < retries:
+                time.sleep(1.5 * (attempt + 1))
         except Exception as exc:  # noqa: BLE001 - any failure means "skip this source"
             last = exc
             if attempt < retries:
@@ -462,6 +495,7 @@ def collect(sources, log, queries, only=None, max_pages=None):
         log(f"    {len(got)} postings")
 
     ats = sources.get("ats_boards", {})
+    targets = []
     for provider, slugs in ats.items():
         if provider.startswith("_"):
             continue
@@ -470,25 +504,39 @@ def collect(sources, log, queries, only=None, max_pages=None):
         fetcher = ATS_FETCHERS.get(provider)
         if not fetcher:
             continue
-        for slug in slugs:
+        targets.extend((provider, slug, fetcher) for slug in slugs)
+
+    if targets:
+        log(f"  fetching {len(targets)} ATS boards ...")
+
+        def one(task):
+            provider, slug, fetcher = task
             try:
-                got = fetcher(slug, log)
+                return provider, slug, fetcher(slug, log), None
             except Exception as exc:  # noqa: BLE001
-                log(f"  {provider}:{slug} failed: {type(exc).__name__}")
-                continue
-            stats[f"{provider}:{slug}"] = len(got)
-            jobs.extend(got)
-            time.sleep(0.25)
-        log(f"  {provider}: {sum(v for k, v in stats.items() if k.startswith(provider))} postings "
-            f"from {len(slugs)} boards")
+                return provider, slug, [], f"{type(exc).__name__}"
+
+        # Each board is a different host, so a modest pool is polite and still
+        # turns ~45s of serial requests into a few seconds.
+        with futures.ThreadPoolExecutor(max_workers=8) as pool:
+            for provider, slug, got, err in pool.map(one, targets):
+                if err:
+                    log(f"    {provider}:{slug} failed: {err}")
+                    continue
+                stats[f"{provider}:{slug}"] = len(got)
+                jobs.extend(got)
+
+        for provider in {p for p, _, _ in targets}:
+            n = sum(v for k, v in stats.items() if k.startswith(provider + ":"))
+            log(f"    {provider}: {n} postings")
     return jobs, stats
 
 
-def run(args):
-    def log(msg):
-        if not args.quiet:
-            print(msg, file=sys.stderr)
+def search(args, log):
+    """Run the whole pipeline and return the results without writing anything.
 
+    Returns a dict with: ok, error, profile, counts, kept, rejected_samples.
+    """
     loaded = load_credentials()
     if loaded:
         log(f"credentials: loaded {', '.join(loaded)} from {CREDENTIALS_FILE}")
@@ -510,18 +558,15 @@ def run(args):
         import subprocess
         res = subprocess.run(cmd, capture_output=True, text=True)
         if res.returncode != 0:
-            print(res.stdout + res.stderr, file=sys.stderr)
-            return res.returncode
+            return {"ok": False, "error": (res.stdout + res.stderr).strip()}
         log("  " + (res.stdout.strip().replace("\n", "\n  ")))
 
     if not profile_path.exists():
-        print(f"ERROR: no profile at {profile_path}\n"
-              f"The CV is the starting point. Either:\n"
-              f"  python3 -I {HERE / 'jobfind.py'} --cv <cv-file> [--cover-letter <file>]\n"
-              f"or build the profile once, then re-run:\n"
-              f"  python3 -I {HERE / 'extract_profile.py'} <cv-file> [cover-letter]",
-              file=sys.stderr)
-        return 2
+        return {"ok": False, "error": (
+            f"no profile at {profile_path}. The CV is the starting point. Either:\n"
+            f"  python3 -I {HERE / 'jobfind.py'} --cv <cv-file> [--cover-letter <file>]\n"
+            f"or build the profile once, then re-run:\n"
+            f"  python3 -I {HERE / 'extract_profile.py'} <cv-file> [cover-letter]")}
     profile = json.loads(profile_path.read_text())
     queries = profile.get("search_queries") or ["data analyst", "data scientist"]
     min_score = args.min_score if args.min_score is not None else profile.get("min_score", 14)
@@ -630,6 +675,16 @@ def run(args):
             for s in items[:12]:
                 log(f"  - {s}")
 
+    return {"ok": True, "error": None, "profile": profile, "counts": counts,
+            "kept": kept, "rejected_samples": rejected_samples,
+            "profile_path": str(profile_path)}
+
+
+DETAIL_HEADER = "score\ttitle\tcompany\tcountry\tlocation\tsource\tmatched\turl\n"
+
+
+def write_output(args, kept, log):
+    """Write apply.txt and the review table. Returns a summary dict."""
     out_path = Path(args.output).expanduser()
     detail_path = out_path.with_name(out_path.stem + "_detail.tsv")
 
@@ -649,7 +704,8 @@ def run(args):
         for j in new_rows[:25]:
             log(f"  {j['score']:6.1f}  {j['title'][:52]:54} {j['company'][:18]:20} "
                 f"{j['country'][:16]:18} {j['url']}")
-        return 0
+        return {"dry_run": True, "new": len(new_rows), "total": len(existing),
+                "apply_path": str(out_path), "detail_path": None}
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
     if args.mode == "append":
@@ -659,7 +715,7 @@ def run(args):
     out_path.write_text("\n".join(lines) + ("\n" if lines else ""))
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
-    header = ("score\ttitle\tcompany\tcountry\tlocation\tsource\tmatched\turl\n")
+    header = DETAIL_HEADER
     rows = [
         "\t".join([
             f"{j['score']:.1f}", j["title"].replace("\t", " "),
@@ -673,6 +729,21 @@ def run(args):
 
     log(f"\nwrote {len(new_rows)} new links ({len(lines)} rows total) -> {out_path}")
     log(f"review table -> {detail_path}")
+    return {"dry_run": False, "new": len(new_rows), "total": len(lines),
+            "apply_path": str(out_path), "detail_path": str(detail_path)}
+
+
+def run(args):
+    """CLI entry point: search, write, report."""
+    def log(msg):
+        if not args.quiet:
+            print(msg, file=sys.stderr)
+
+    result = search(args, log)
+    if not result["ok"]:
+        print(f"ERROR: {result['error']}", file=sys.stderr)
+        return 2
+    write_output(args, result["kept"], log)
     return 0
 
 

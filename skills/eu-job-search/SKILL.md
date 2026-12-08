@@ -36,6 +36,14 @@ Two layers, and both matter:
 2. **Web search** covers the boards that publish no API (LinkedIn, Indeed, StepStone, EURES,
    national boards). Links found this way go through `add_links.py`, never straight into the file.
 
+## Claude Desktop
+
+This skill and the slash commands are Claude Code features. In the Claude Desktop chat app the
+same engine is reached through the bundled MCP server (`scripts/mcp_server.py`), registered
+with `scripts/install_claude_desktop.py --apply`. There the flow is: attach the CV, Claude
+calls `analyze_cv` with its text, then `find_jobs`. If the user asks about using this in
+Desktop, point them at that script rather than at `/plugin install`.
+
 ## Running it
 
 Scripts are in `scripts/` next to this skill's plugin root. Prefer the slash commands:
