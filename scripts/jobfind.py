@@ -39,6 +39,33 @@ PLUGIN_ROOT = HERE.parent
 UA = "eu-job-finder/1.0 (+personal job search; contact via the site you are reading)"
 TIMEOUT = 45
 
+CREDENTIALS_FILE = (Path(os.environ.get("XDG_CONFIG_HOME", Path.home() / ".config"))
+                    / "eu-job-finder" / "credentials.env")
+
+
+def load_credentials(path=CREDENTIALS_FILE):
+    """Read KEY=value lines into the environment without overriding real env vars.
+
+    Kept outside the repository so credentials are never committed. Parsed
+    directly rather than sourced, so nothing in the file is ever executed.
+    """
+    try:
+        text = Path(path).read_text()
+    except (OSError, ValueError):
+        return []
+    loaded = []
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        key = key.strip()
+        value = value.strip().strip("'\"")
+        if key and value and not os.environ.get(key):
+            os.environ[key] = value
+            loaded.append(key)
+    return loaded
+
 
 # --------------------------------------------------------------------------- #
 # HTTP
@@ -213,6 +240,53 @@ ADZUNA_COUNTRY = {
 }
 
 
+def fetch_jobtech(cfg, log, queries):
+    """Platsbanken, Sweden's official national job bank. Free, no credentials.
+
+    One request per role keyword, since the API is a keyword search rather than
+    a feed. Paged through `offset` until the result set is exhausted.
+    """
+    out = []
+    seen_ids = set()
+    per_page = 100
+    max_pages = int(cfg.get("max_pages_per_query", 3))
+    for q in queries:
+        for page in range(max_pages):
+            params = urllib.parse.urlencode({
+                "q": q, "limit": per_page, "offset": page * per_page,
+            })
+            try:
+                data = http_json(f"{cfg['url']}?{params}")
+            except RuntimeError as exc:
+                log(f"  jobtech {q!r} page {page + 1} failed: {exc}")
+                break
+            hits = data.get("hits") or []
+            if not hits:
+                break
+            for j in hits:
+                jid = j.get("id")
+                if jid in seen_ids:
+                    continue
+                seen_ids.add(jid)
+                addr = j.get("workplace_address") or {}
+                loc = ", ".join(x for x in (
+                    addr.get("municipality"), addr.get("region"),
+                    addr.get("country") or "Sweden") if x)
+                apply_url = ((j.get("application_details") or {}).get("url")
+                             or j.get("webpage_url"))
+                out.append(norm(
+                    "jobtech-se", (j.get("employer") or {}).get("name"),
+                    j.get("headline"), loc, apply_url,
+                    (j.get("description") or {}).get("text", ""),
+                    bool(j.get("remote_work")), j.get("publication_date"),
+                    country_hint="sweden",
+                ))
+            if len(hits) < per_page:
+                break
+            time.sleep(0.3)
+    return out
+
+
 def fetch_adzuna(cfg, log, queries):
     app_id = os.environ.get("ADZUNA_APP_ID")
     app_key = os.environ.get("ADZUNA_APP_KEY")
@@ -364,6 +438,7 @@ def collect(sources, log, queries, only=None, max_pages=None):
         "remotive": lambda c: fetch_remotive(c, log),
         "jobicy": lambda c: fetch_jobicy(c, log),
         "himalayas": lambda c: fetch_himalayas(c, log),
+        "jobtech": lambda c: fetch_jobtech(c, log, queries),
         "adzuna": lambda c: fetch_adzuna(c, log, queries),
         "jooble": lambda c: fetch_jooble(c, log, queries),
     }
@@ -412,6 +487,10 @@ def run(args):
     def log(msg):
         if not args.quiet:
             print(msg, file=sys.stderr)
+
+    loaded = load_credentials()
+    if loaded:
+        log(f"credentials: loaded {', '.join(loaded)} from {CREDENTIALS_FILE}")
 
     sources = json.loads((HERE / "sources.json").read_text())
     profile_path = Path(args.profile) if args.profile else PLUGIN_ROOT / "config" / "profile.json"

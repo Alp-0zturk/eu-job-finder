@@ -22,6 +22,12 @@
       "url": "https://himalayas.app/jobs/api?limit=100",
       "note": "Remote-only. Filtered by locationRestrictions."
     },
+    "jobtech": {
+      "enabled": true,
+      "url": "https://jobsearch.api.jobtechdev.se/search",
+      "max_pages_per_query": 3,
+      "note": "Platsbanken - Sweden's official national job bank, run by Arbetsformedlingen. Free, no key, covers every advertised Swedish vacancy. Searched once per role keyword."
+    },
     "adzuna": {
       "enabled": true,
       "requires_env": [

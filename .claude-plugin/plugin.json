@@ -1,8 +1,8 @@
 {
   "name": "eu-job-finder",
   "displayName": "Europe Job Finder",
-  "version": "1.1.0",
-  "description": "Finds jobs across Europe - the UK, EU, EEA, Switzerland, the Nordics, the Balkans and Turkey - that match your CV and cover letter. Pulls live openings from public job-board APIs and 44 company ATS boards (Greenhouse, Lever, Ashby), keeps only entry-level, graduate and internship roles, drops courses, bootcamps and training adverts, and writes one apply-ready URL per row into apply.txt.",
+  "version": "1.2.0",
+  "description": "Finds jobs across Europe - the UK, EU, EEA, Switzerland, the Nordics, the Balkans and Turkey - that match your CV and cover letter. Pulls live openings from public job-board APIs, Sweden's national job bank and 44 company ATS boards (Greenhouse, Lever, Ashby), keeps only entry-level, graduate and internship roles, drops courses, bootcamps and training adverts, and writes one apply-ready URL per row into apply.txt.",
   "author": {
     "name": "Alp Ozturk"
   },

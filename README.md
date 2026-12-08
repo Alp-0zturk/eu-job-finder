@@ -119,7 +119,8 @@ returns a third as many rows, all of them explicitly junior. Try both and keep w
 | Source | Coverage |
 |---|---|
 | Arbeitnow | pan-European, strongest in DE/AT/CH/NL/FR/UK; ~3,300 postings per run |
-| Remotive, Jobicy, Himalayas | remote roles, filtered to EU-eligible |
+| Remotive, Jobicy, Himalayas | remote roles, filtered to Europe-eligible |
+| Platsbanken (JobTech) | **Sweden's official national job bank** — every advertised Swedish vacancy, no key |
 | Greenhouse, Lever, Ashby | 44 company career sites across the UK, DACH, Benelux, France, Nordics and Southern Europe |
 | Adzuna *(optional key)* | national job boards across 10 countries including the **UK** |
 | Jooble *(optional key)* | 15 more countries including the Nordics and CEE |
@@ -131,17 +132,30 @@ deduplicates them before they reach `apply.txt`.
 
 ### Widening coverage
 
-The two things that help most:
+**1. Add the two free API keys.** They reach national boards the keyless sources do not —
+Norway, Denmark, Finland, Czechia, Slovakia, Austria, Ireland, and much more of the UK:
 
-1. **A free Adzuna key** — the single biggest gain. Register at
-   <https://developer.adzuna.com>, then:
-   ```bash
-   export ADZUNA_APP_ID=...
-   export ADZUNA_APP_KEY=...
-   ```
-   A free Jooble key (<https://jooble.org/api/about>) adds more: `export JOOBLE_API_KEY=...`
+```
+/eu-job-finder:setup-keys --show      # check what is configured
+```
 
-2. **Add target employers** to `scripts/sources.json` under `ats_boards`. Check a slug first:
+- **Adzuna** — <https://developer.adzuna.com> → an `app_id` and an `app_key`. Ten countries
+  including the UK. The bigger win of the two.
+- **Jooble** — <https://jooble.org/api/about> → one key. Fifteen countries including the
+  Nordics and Central Europe.
+
+```bash
+python3 -I scripts/setup_keys.py --adzuna-id ID --adzuna-key KEY
+python3 -I scripts/setup_keys.py --jooble-key KEY
+python3 -I scripts/setup_keys.py --show       # verifies against the live APIs
+```
+
+Each key is tested before being saved, and a key that fails is not saved. Keys go to
+`~/.config/eu-job-finder/credentials.env` with `0600` permissions — outside the repository, so
+they are never committed, and loaded automatically on the next run. Plain `ADZUNA_APP_ID`,
+`ADZUNA_APP_KEY` and `JOOBLE_API_KEY` environment variables work too and take precedence.
+
+**2. Add target employers** to `scripts/sources.json` under `ats_boards`. Check a slug first:
    ```bash
    curl -s -o /dev/null -w '%{http_code}\n' https://boards-api.greenhouse.io/v1/boards/<slug>/jobs
    curl -s -o /dev/null -w '%{http_code}\n' "https://api.lever.co/v0/postings/<slug>?mode=json"
@@ -216,6 +230,7 @@ eu-job-finder/
     ├── jobfind.py           # fetch, filter, score, write apply.txt
     ├── extract_profile.py   # CV + cover letter -> profile.json
     ├── add_links.py         # safely merge web-search finds into apply.txt
+    ├── setup_keys.py        # store and verify the optional Adzuna / Jooble keys
     ├── geo.py               # EU/EEA location resolution
     ├── filters.py           # course / non-vacancy rejection
     ├── scoring.py           # relevance scoring
@@ -225,9 +240,10 @@ eu-job-finder/
 ## Limits worth knowing
 
 - Coverage is uneven across the continent. The UK, France, Germany, the Netherlands and
-  Sweden return plenty; the Nordics beyond Sweden, Central and Eastern Europe, and the
-  Balkans return little, because the free sources simply list fewer roles there. The zone
-  filter accepts them — there is just less to find. An Adzuna or Jooble key is the fix.
+  Sweden return plenty. Norway, Denmark, Finland, Central and Eastern Europe and the Balkans
+  return little from the keyless sources — the zone filter accepts them, there is just less to
+  find. The Adzuna and Jooble keys above are the fix; Sweden is already covered keylessly by
+  Platsbanken, and only Sweden publishes an open national API.
 - LinkedIn and Indeed are reachable only through the web-search layer, which finds fewer
   postings than their own search pages would. There is no API that would change this.
 - Postings are deduplicated by URL and company+title, but the same job advertised with a

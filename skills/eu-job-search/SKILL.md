@@ -30,6 +30,9 @@ Two layers, and both matter:
 1. **`jobfind.py`** queries public job APIs and company ATS boards directly, then filters and
    scores every posting. This is the reliable layer — it returns structured postings with real
    application URLs.
+   Sweden is fully covered keylessly by Platsbanken, its official national job bank. No other
+   European country publishes an open national API, so the rest depends on the optional Adzuna
+   and Jooble keys — see `/eu-job-finder:setup-keys`.
 2. **Web search** covers the boards that publish no API (LinkedIn, Indeed, StepStone, EURES,
    national boards). Links found this way go through `add_links.py`, never straight into the file.
 
@@ -39,6 +42,7 @@ Scripts are in `scripts/` next to this skill's plugin root. Prefer the slash com
 
 - `/eu-job-finder:job-profile <cv> [cover-letter]` — build the matching profile. Must happen first.
 - `/eu-job-finder:find-jobs [flags]` — run the search and fill `apply.txt`.
+- `/eu-job-finder:setup-keys [--show]` — add or check the optional Adzuna and Jooble keys.
 
 Directly:
 
@@ -119,9 +123,13 @@ curl -s -o /dev/null -w '%{http_code}\n' "https://api.lever.co/v0/postings/<slug
 curl -s -o /dev/null -w '%{http_code}\n' https://api.ashbyhq.com/posting-api/job-board/<slug>
 ```
 
-A free Adzuna key (`ADZUNA_APP_ID`, `ADZUNA_APP_KEY`) is the single biggest coverage win — it
-aggregates national boards across ten countries including the UK. `JOOBLE_API_KEY` adds
-fifteen more, including the Nordics and Central Europe, where the free sources are thinnest.
+The optional API keys are the single biggest coverage win. Use `/eu-job-finder:setup-keys` —
+it verifies each key against the live API before saving it to
+`~/.config/eu-job-finder/credentials.env` (0600, outside the repository). Adzuna covers ten
+countries including the UK; Jooble adds fifteen more including the Nordics and Central Europe,
+where the keyless sources are thinnest.
+
+Never echo a key back to the user, into a project file or into a commit.
 
 ## Privacy
 

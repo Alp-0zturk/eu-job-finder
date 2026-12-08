@@ -7,6 +7,11 @@ config/profile.json
 apply.txt
 apply_detail.tsv
 
+# Credentials never belong in the repository. setup_keys.py stores them in
+# ~/.config/eu-job-finder/credentials.env instead.
+credentials.env
+.env
+
 __pycache__/
 *.pyc
 .DS_Store
