@@ -578,6 +578,8 @@ def search(args, log):
                  else profile.get("max_years_experience", 1))
     authorized = _authorized_countries(profile)
     needs_later = bool(profile.get("needs_sponsorship_later"))
+    if args.work_auth is None:
+        args.work_auth = profile.get("work_auth_action", "flag")
 
     log(f"profile: {profile.get('label', profile_path.name)}")
     if authorized is None:
@@ -744,7 +746,8 @@ def _work_auth_fit(job, authorized, needs_later):
                        which a time-limited permit cannot satisfy at all
       time-limited     can be taken now, but this employer says it will not
                        sponsor, so the job cannot outlast the permit
-      check            the posting says both things; read it
+      check            the posting says both things, or demands a
+                       nationality - only the reader can settle it
       permit-unstated  in a country the profile does not cover, and the
                        posting says nothing either way - the common case,
                        and the reason silence must not be reported as
@@ -767,6 +770,10 @@ def _work_auth_fit(job, authorized, needs_later):
     if label == "no-sponsorship" and needs_later:
         return "time-limited"
     if label == "sponsorship-unclear":
+        return "check"
+    if label == "needs-nationality":
+        # no employer can sponsor a passport and only the reader knows
+        # whether they hold one, so this is never dropped on a guess
         return "check"
     if label == "sponsors-visa":
         return "ok"
@@ -950,13 +957,14 @@ def main(argv=None):
     p.add_argument("--ignore-language-barrier", action="store_true",
                    help="do not filter on language requirements, even when the "
                         "profile lists the languages you speak")
-    p.add_argument("--work-auth", choices=("flag", "drop"), default="flag",
+    p.add_argument("--work-auth", choices=("flag", "drop"), default=None,
                    help="what to do with a posting that needs work "
                         "authorisation you do not have, per the profile's "
                         "work_authorization field: flag (default) keeps it "
                         "and records why in the review table, drop removes "
-                        "it. With no work_authorization in the profile every "
-                        "posting is kept and merely labelled")
+                        "it. Defaults to the profile's work_auth_action, or "
+                        "flag. With no work_authorization in the profile "
+                        "every posting is kept and merely labelled")
     p.add_argument("--allow-student-jobs", action="store_true",
                    help="also keep roles needing current university enrollment "
                         "(Werkstudent, Pflichtpraktikum, thesis). Internships are "

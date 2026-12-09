@@ -174,6 +174,51 @@ CASES = [
 RESTRICTION = {"no_future_sponsorship", "no_sponsorship", "local_auth"}
 
 
+# Sentences from a wider scan: 8,997 postings across every source the
+# engine reads, not just one aggregator. These are what made the English-
+# only patterns visibly insufficient - a third of the European results
+# come from Sweden's national job bank. The third field names the kind
+# expected, because here the distinction between a permit requirement, a
+# nationality requirement and an offer of help is the point.
+EXTRA_CASES = [
+    ("R", "Kunskap om Git, Docker, Kubernetes och Airflow. Svenskt medborgarskap samt godkänd säkerhetsprövning.", "nationality_required"),
+    ("R", "Deutsche Staatsangehörigkeit ist erforderlich.", "nationality_required"),
+    ("S", "A relocation package with visa support for those who need it.", "sponsorship"),
+    ("S", "You can count on the visa support from our talent support team, a relocation package, interest-free newcomer loan.", "sponsorship"),
+    ("R", "Vi kan i nuläget inte hjälpa till med flytt eller arbetstillstånd/visum för Sverige.", "no_sponsorship"),
+    ("R", "Vi kan för närvarande inte hjälpa till med flytt eller med arbetstillstånd/visum för Sverige.", "no_sponsorship"),
+    ("R", "Uvvo unterstützt aktuell nicht bei der Beantragung von Visa oder Arbeitserlaubnissen.", "no_sponsorship"),
+    ("R", "Dein Profil Fließendes Deutsch Wohnsitz in München oder Umgebung und gültige Arbeitserlaubnis Mindestens 1 Jahr Berufserfahrung in der Softwareentwicklung", "local_auth"),
+    ("R", "Besonders relevant sind Kandidaten, die bereits in Deutschland sind oder über eine gültige Arbeitserlaubnis verfügen.", "local_auth"),
+    ("R", "Mobilité: disponibilité pour des rendez vous réguliers dans toute la Suisse. Autorisation de travail valable pour la Suisse", "local_auth"),
+    ("R", "Ce poste est ouvert aux candidat(e)s de nationalité suisse ou européenne (UE/AELE), ou titulaires d'un permis de travail valable pour la Suisse.", "local_auth"),
+    ("N", "Sprachzertifikate und Unterlagen zur Aufenthalts- und Arbeitserlaubnis können gerne mit eingereicht werden. Wir freuen uns auf Dich!", None),
+    ("N", "Nachweise über Deine Aufenthalts- und Arbeitserlaubnis kannst Du selbstverständlich freiwillig beifügen.", None),
+    ("N", "HR-Compliance: Du prüfst Arbeits- und Aufenthaltserlaubnisse, hältst ablaufende Nachweise nach und bist Ansprechperson für Krankenkassen.", None),
+    ("N", "We're a team of more than 1,000 Trainliners from over 50 nationalities, working across London, Paris and Madrid.", None),
+    ("N", "We do not discriminate on the basis of race, colour, nationality, ethnic or national origin, age or sex.", None),
+    ("N", "Opportunity to work with a great team of 15+ nationalities in our English-speaking office.", None),
+]
+
+
+def check_extra():
+    failures = []
+    for label, sentence, kind in EXTRA_CASES:
+        kinds = {k for k, _ in work_auth_findings(sentence)}
+        if label == "N":
+            ok = not kinds
+        else:
+            ok = kind in kinds
+        if not ok:
+            failures.append((label, kind, sorted(kinds), sentence))
+    for label, kind, got, sentence in failures:
+        print(f"FAIL extra want={label}/{kind} got={got or ['-']}")
+        print(f"      {sentence[:160]}")
+    print(f"{len(EXTRA_CASES) - len(failures)}/{len(EXTRA_CASES)} "
+          f"multilingual cases passed")
+    return len(failures)
+
+
 def main():
     failures = []
     for idx, label, sentence in CASES:
@@ -192,7 +237,8 @@ def main():
         print(f"FAIL #{idx} want={label} got={kinds or ['-']}")
         print(f"      {sentence[:160]}")
     print(f"\n{len(CASES) - len(failures)}/{len(CASES)} passed")
-    return 1 if failures else 0
+    extra_failures = check_extra()
+    return 1 if (failures or extra_failures) else 0
 
 
 if __name__ == "__main__":

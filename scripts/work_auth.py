@@ -11,6 +11,9 @@ Three kinds of finding:
                    the employer wants someone who will never need
                    sponsoring - which rules out a time-limited permit such
                    as a UK Graduate visa even though it allows work today
+  nationality_required
+                   the posting demands a particular citizenship, which no
+                   employer can sponsor and only the reader can judge
   no_sponsorship   the employer says it will not sponsor a visa
   local_auth       the posting requires authorisation you must already hold
   sponsorship      the employer says it does sponsor visas / work permits
@@ -26,13 +29,27 @@ import re
 
 __all__ = ["work_auth_findings", "work_auth_label", "WORK_AUTH_KINDS"]
 
-WORK_AUTH_KINDS = ("no_future_sponsorship", "no_sponsorship", "local_auth",
-                   "sponsorship")
+WORK_AUTH_KINDS = ("no_future_sponsorship", "nationality_required",
+                   "no_sponsorship", "local_auth", "sponsorship")
 
+# The cheap gate that decides whether a chunk is worth examining. It has
+# to mention every term the patterns below rely on: three separate misses
+# traced back to a pattern that was correct but never got a chunk to look
+# at - export control, citizenship, and the non-English permit words. So
+# _PERMIT_ML is part of the gate too, in _worth_reading, rather than
+# having its vocabulary copied here to drift out of step.
 _TOPIC = re.compile(
     r"\bvisas?\b|\bpermits?\b|sponsor|right\s+to\s+work|to\s+work\s+(in|from|for)"
     r"|work\s+authoris|work\s+authoriz|erlaubnis"
-    r"|export\s+control|permanent\s+residency", re.I)
+    r"|export\s+control|permanent\s+residency"
+    # citizenship wording reaches the patterns only if it is named here:
+    # a pattern that never gets a chunk to look at is not a pattern
+    r"|citizen|nationalit|passport|staatsangeh|medborgar"
+    r"|leave\s+to\s+remain", re.I)
+
+
+def _worth_reading(chunk):
+    return bool(_TOPIC.search(chunk) or _PERMIT_ML.search(chunk))
 
 # A negation near a sponsorship phrase flips it from an offer into a
 # refusal. Near, not anywhere in the sentence: postings run several
@@ -53,6 +70,8 @@ _SPONSOR_IMMIG = re.compile(r"""
     | visa\s+candidates?
     | sponsoring\s+de\s+visa
     | visa\s+process
+    | visa\s+(?:support|assistance|help)
+    | support\s+(?:with|for|through)\s+(?:the\s+|your\s+)?visa
     | get\s+you\s+a\s+visa
     | eligible\s+for\s+visa\s+sponsorship
 """, re.I | re.X)
@@ -129,11 +148,87 @@ _NOT_A_JURISDICTION = re.compile(
     r"(?:firearms?|defence|defense|regulated|clinical|hazardous|high[\s-]?risk)"
     r"\b|\benvironment\b", re.I)
 
+# ---------------------------------------------------------------------- #
+# The same requirement, in the languages the sources actually use
+# ---------------------------------------------------------------------- #
+# Found by searching 8,997 postings from every source the engine reads.
+# Swedish and French matter most: a third of the EU results come from
+# Sweden's national job bank, and English-only patterns would read those
+# postings as silent.
+_PERMIT_ML = re.compile(r"""
+      arbetstillst\w* | uppeh\w*llstillst\w*            # sv
+    | arbejdstilladelse | arbeidstillatelse | oppholdstillatelse   # da/no
+    | ty\w*lupa | oleskelulupa                           # fi
+    | werkvergunning | verblijfsvergunning | verblijfstitel
+    | tewerkstellingsvergunning                          # nl
+    | titre\s+de\s+s\w*jour | carte\s+de\s+s\w*jour
+    | permis\s+de\s+travail | autorisation\s+de\s+travail   # fr
+    | arbeitserlaubnis\w* | aufenthaltserlaubnis\w*
+    | aufenthaltstitel | arbeitsgenehmigung | aufenthaltsgenehmigung  # de
+    | permesso\s+di\s+(?:soggiorno|lavoro)                # it
+    | permiso\s+de\s+(?:trabajo|residencia)
+    | autorizaci\w*n\s+de\s+trabajo                      # es
+    | (?:pozwolenie|zezwolenie)\s+na\s+prac\w*            # pl
+    | pracovn\w*\s+povolen\w*                             # cs
+    | autoriza\w*o\s+de\s+(?:resid\w*ncia|trabalho)       # pt
+""", re.I | re.X)
+
+# "we cannot help with a work permit", in those same languages
+_NEG_ML = re.compile(
+    r"\binte\b|\bikke\b|\bei\b|\bniet\b|\bnie\b|\bnicht\b|\bkeine?\b"
+    r"|\bne\s+\w+\s+pas\b|\bnon\b|\bn[ãa]o\b|\bno\s+podemos\b"
+    r"|\bunterst\w*tzt\s+(?:aktuell\s+)?nicht\b", re.I)
+
+# a permit the posting calls valid, held, or required
+_REQ_ML = re.compile(
+    r"\bg\w*ltige?\w*\b|\bgiltigt?\b|\bvalable\b|\bvalido\b|\bv\w*lido\b"
+    r"|\bkr\w*vs\b|\berforderlich\b|\bben\w*tigt\b|\bvoraussetzung\b"
+    r"|\brequis\b|\bobligatoire\b|\bn\w*cessaire\b|\btitulaires?\b"
+    r"|\bverf\w*gen\b|\binnehar\b|\bmoet\b|\bmust\b|\brequired\b"
+    r"|\bwohnsitz\b|\bvorweisen\b", re.I)
+
+# An invitation to send papers is not a requirement to hold them.
+# HelloFresh: "Unterlagen zur Aufenthalts- und Arbeitserlaubnis koennen
+# gerne mit eingereicht werden" - welcome to include, not must have.
+_OPTIONAL_ML = re.compile(
+    r"\bgerne\b|\bfreiwillig\b|\beingereicht\b|\bbeif\w*gen\b"
+    r"|\bk\w*nnen\b|\bkannst\b|\bunterlagen\b|\bnachweise?\b"
+    r"|\boptional\b|\bg\w*rna\b", re.I)
+
+# A nationality requirement is not a permit question: no sponsor can
+# supply it, and only the reader knows whether they meet it. Real wording:
+# "French nationality is a hard requirement", "must be a German citizen
+# living in Germany", "applicants must be a EU/Nato/German citizen".
+_NATIONALITY = re.compile(r"""
+      \b(?:must\s+(?:be|hold)|require\w*|requires|only)\b[^.]{0,70}?
+        \b(?:eu|eea|efta|nato|swiss|german|french|dutch|danish|norwegian
+            |swedish|finnish|italian|spanish|polish|belgian|austrian)
+        [\s/\w]{0,20}?(?:citizen\w*|national(?:ity|s)?|passport)\b
+    | \b(?:svenskt|norsk\w*|dansk\w*|finsk\w*|tysk\w*|fransk\w*|eu)\w*\s+
+        medborgarskap\b
+    | \bmedborgarskap\b[^.]{0,30}?\b(?:kr\w*vs|krav|erfordras)\b
+    | \b(?:deutsche?|\w*sterreichische?|schweizer|eu[-\s]?)\s*
+        staatsangeh\w*rigkeit\b
+    | \bnationalit\w*\s+(?:suisse|fran\w*aise|europ\w*enne|allemande|
+        n\w*erlandaise)\b
+    | \b(?:nederlandse|belgische)\s+nationaliteit\b
+    | \b(?:nationalit\w*|citizenship)\b[^.]{0,40}?
+        \b(?:is\s+a\s+)?(?:hard\s+)?(?:requirement|required|mandatory|
+            obligatoire|erforderlich)\b
+""", re.I | re.X)
+
+# A permit named as an alternative to citizenship.
+_PERMIT_ALTERNATIVE = re.compile(
+    r"\b(?:work|residence|residency|legal)\s+(?:permit|visa)s?\b"
+    r"|\bpermits?\s+(?:for|to\s+work)\b", re.I)
+
 # Said of the job's own subject matter, not of the applicant.
 _DUTY = re.compile(
     r"\b(?:prüfst|pruefst|renewals?|coordinate|coordinating|administration"
     r"|navigating|own\s+work\s+permit|verification\s+of|tax\s+matters"
     r"|employment\s+law|payroll"
+    # "Handle visa support when needed" in a travel coordinator's duties
+    r"|handle\s+visa|trip\s+requests?|business\s+trip"
     r"|coached|retention|revenue)\b", re.I)
 
 
@@ -185,7 +280,7 @@ def work_auth_findings(text):
     """
     out = []
     for chunk in _chunks(text):
-        if not _TOPIC.search(chunk):
+        if not _worth_reading(chunk):
             continue
 
         m = _NO_FUTURE_SPONSOR.search(chunk)
@@ -196,6 +291,34 @@ def work_auth_findings(text):
         if m and _NEG.search(_window(chunk, m, 140, 40)):
             out.append(("no_future_sponsorship", _window(chunk, m)))
             continue
+
+        # A posting that offers citizenship OR a permit is asking for
+        # authorisation, not for a nationality: "Swiss or EU/EFTA
+        # citizenship, or a valid Swiss work permit, is required."
+        m = _NATIONALITY.search(chunk)
+        if m:
+            near = _window(chunk, m, 90, 90)
+            # "nationalite suisse ou europeenne, ou titulaires d'un permis
+            # de travail valable" asks for authorisation, not a passport -
+            # and the alternative is named in the posting's own language,
+            # so the multilingual list has to be part of this test too
+            if _PERMIT_ALTERNATIVE.search(near) or _PERMIT_ML.search(near):
+                m = None
+        if m and not _DUTY.search(_window(chunk, m, 80, 40)):
+            out.append(("nationality_required", _window(chunk, m)))
+            continue
+
+        # the same permit requirement, written in another language
+        m = _PERMIT_ML.search(chunk)
+        if m:
+            near = _window(chunk, m, 150, 90)
+            if not _DUTY.search(near):
+                if _NEG_ML.search(near):
+                    out.append(("no_sponsorship", _window(chunk, m)))
+                    continue
+                if _REQ_ML.search(near) and not _OPTIONAL_ML.search(near):
+                    out.append(("local_auth", _window(chunk, m)))
+                    continue
 
         for kind, pat in (("local_auth", _ALREADY_HELD),
                           ("no_sponsorship", _WITHOUT_SPONSOR)):
@@ -241,14 +364,16 @@ def work_auth_label(text):
     and quote both halves, not to guess and send the reader the wrong way.
     """
     kinds = {k for k, _ in work_auth_findings(text)}
-    restricted = kinds & {"no_future_sponsorship", "no_sponsorship",
-                          "local_auth"}
+    restricted = kinds & {"no_future_sponsorship", "nationality_required",
+                          "no_sponsorship", "local_auth"}
     # "never needs sponsoring" is a stronger statement than "we will not
     # sponsor", and it outranks an offer of sponsorship elsewhere in the
     # text, because it is a condition on the applicant rather than a
     # description of what the employer is willing to do.
     if "no_future_sponsorship" in kinds:
         return "no-future-sponsorship"
+    if "nationality_required" in kinds:
+        return "needs-nationality"
     if "sponsorship" in kinds and restricted:
         return "sponsorship-unclear"
     if "no_sponsorship" in kinds:

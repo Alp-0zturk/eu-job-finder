@@ -169,6 +169,7 @@ goes in the review table's last two columns:
 | `needs-own-permit` | you must already hold the right to work there ("a valid work and residence permit is required for non-EU applicants") |
 | `no-sponsorship` | the employer says it will not sponsor ("We do not sponsor visas") |
 | `no-future-sponsorship` | the employer wants someone who will **never** need sponsoring ("the legal right to work in the UK without sponsorship now or in the future", "including to those on Graduate Visas") |
+| `needs-nationality` | a particular citizenship is demanded ("Svenskt medborgarskap samt godkänd säkerhetsprövning", "French nationality is a hard requirement") — no employer can sponsor a passport, so this is flagged for you to judge and never dropped |
 | `sponsors-visa` | the employer says it will ("Visa sponsorship: we sponsor visas for the right candidates") |
 | `sponsorship-unclear` | the posting says **both** — read it yourself; see below |
 | `silent` | the body was read and says nothing about it |
@@ -184,7 +185,7 @@ to work required" line gets read as a refusal.
 | `blocked` | you cannot take this: it needs authorisation you do not have, or demands someone who will never need sponsoring |
 | `time-limited` | you can take it now, but this employer says it will not sponsor, so the job cannot outlast your permit |
 | `permit-unstated` | it is in a country your `work_authorization` does not cover and the posting says nothing either way — you would need a permit or sponsorship, and will have to ask |
-| `check` | the posting says both things |
+| `check` | the posting says both things, or demands a nationality — only you can settle it |
 | `ok` | nothing in the posting stands in your way |
 
 `permit-unstated` exists because silence is the normal case and must not be reported as `ok`.
@@ -227,11 +228,20 @@ With the field set, `--work-auth drop` removes postings that rule you out; `--wo
 can actually take. With `work_authorization` absent, the engine only labels, whatever the
 flag says.
 
-Detection is tested against 146 sentences taken verbatim from live postings
-(`tests/test_work_auth.py`), 84 of which mention "sponsor", "visa" or "permit" in a sense
-that has nothing to do with immigration — an executive sponsor, a sponsored gym membership,
-Amazon Sponsored Products, construction permitting, "where legally permitted", and the
-French *visant*, which contains "visa".
+The same requirement is read in the language the posting is written in — Swedish
+*arbetstillstånd*, French *autorisation de travail*, German *Arbeitserlaubnis*, Dutch
+*werkvergunning* and the equivalents in Italian, Spanish, Polish, Czech, Portuguese, Danish,
+Norwegian and Finnish. This matters more than it sounds: a third of the European results come
+from Sweden's national job bank, and English-only patterns read every one of those postings
+as silent.
+
+Detection is tested against 163 sentences taken verbatim from live postings
+(`tests/test_work_auth.py`): 146 from one aggregator and 17 from a scan of 8,997 postings
+across every source. 84 of them mention "sponsor", "visa" or "permit" in a sense that has
+nothing to do with immigration — an executive sponsor, a sponsored gym membership, Amazon
+Sponsored Products, construction permitting, "where legally permitted", a travel
+coordinator who must "handle visa support", HelloFresh inviting applicants to *include*
+permit documents rather than requiring them, and the French *visant*, which contains "visa".
 
 ## Experience level
 
