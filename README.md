@@ -204,8 +204,22 @@ Links added this way can carry a label, and the label survives a rewrite:
 ```
 python3 scripts/add_links.py -o apply.txt \
   --label "UNVERIFIED - found by web search, not opened to confirm" \
-  --url https://... --title "Employer - Role (location, deadline)"
+  --url https://... --title "Graduate Data Analyst 2027" \
+  --company "Employer" --country "United Kingdom" \
+  --location "London - closes 3 Jan 2027, needs UK right to work"
 ```
+
+Each link is scored against the profile and written into the review table like
+any other row, so the whole list sorts together. The score comes from the
+**title alone**: these links exist because the board refuses automated
+requests, so there is no body to read, and the skill and language parts of the
+score cannot be computed. Two consequences worth knowing:
+
+- a title-only score is not comparable with an engine score for the same job,
+  and the `source` column reads `web-unverified(title-score)` to say so;
+- titles that match the profile equally well score identically, so the number
+  separates a hand-added link from an off-target one but does not rank several
+  good ones against each other.
 
 The label is written as a `# ...` line above the block. Everything from the
 first `#` line to the end of `apply.txt` is treated as hand-added: `jobfind.py`

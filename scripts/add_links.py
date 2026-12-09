@@ -16,6 +16,7 @@ Reads URLs from stdin or from --url, then:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 import urllib.parse
@@ -26,6 +27,7 @@ if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
 from filters import COURSE_COMPANY  # noqa: E402
+from scoring import score_job  # noqa: E402
 
 # A single posting has an identifier in its path. These are listing/search pages.
 NOT_A_POSTING = [
@@ -74,18 +76,53 @@ def check(url):
     return None
 
 
-def _append_detail(out, label, urls, titles):
+def _load_profile(path):
+    if path:
+        return json.loads(Path(path).expanduser().read_text())
+    default = HERE.parent / "config" / "profile.json"
+    if default.exists():
+        return json.loads(default.read_text())
+    return None
+
+
+def _score_title(title, profile):
+    """Score a hand-added link from its title alone.
+
+    There is no body to read: these links come from boards that refuse
+    automated requests. So the skill and language parts of the score cannot be
+    computed, and the number is systematically lower than one the engine
+    produces for the same job. It is comparable with other title-only scores,
+    not with the engine's. The source column says so.
+    """
+    if not profile or not title:
+        return "", ""
+    score, detail = score_job({"title": title, "description": "",
+                               "company": "", "location": ""},
+                              profile, require_title_match=False)
+    if score is None:
+        return "", f"not scored: {detail.get('reject', 'rejected')}"
+    matched = ",".join(detail["title_roles"][:6])
+    return f"{score:.1f}", matched
+
+
+def _append_detail(out, label, urls, meta, profile):
     """Mirror the added links into the review table, if there is one."""
     detail = out.with_name(out.stem + "_detail.tsv")
     if not detail.exists():
         return
-    rows = []
-    for url, title in zip(urls, titles):
-        rows.append("\t".join(["", title or "(added by hand)", "", "", "",
-                                label or "web-search", "", url]))
+    tag = "web-unverified(title-score)" if label else "web-search(title-score)"
+    rows, unscored = [], 0
+    for url, m in zip(urls, meta):
+        score, matched = _score_title(m["title"], profile)
+        if not score:
+            unscored += 1
+        rows.append("\t".join([
+            score, m["title"] or "(added by hand)", m["company"],
+            m["country"], m["location"], tag, matched, url]))
     with detail.open("a") as f:
         f.write("\n".join(rows) + "\n")
-    print(f"  mirrored {len(rows)} row(s) into {detail.name}")
+    print(f"  mirrored {len(rows)} row(s) into {detail.name}"
+          + (f" ({unscored} could not be scored)" if unscored else ""))
 
 
 def main(argv=None):
@@ -98,8 +135,18 @@ def main(argv=None):
                         "being added, to mark where they came from and how "
                         "much they can be trusted")
     p.add_argument("--title", action="append", default=[],
-                   help="a one-line description for the URL in the same "
-                        "position (repeatable); written to the review table")
+                   help="the job title for the URL in the same position "
+                        "(repeatable); written to the review table and scored")
+    p.add_argument("--company", action="append", default=[],
+                   help="the employer, per URL (repeatable)")
+    p.add_argument("--country", action="append", default=[],
+                   help="the country, per URL (repeatable)")
+    p.add_argument("--location", action="append", default=[],
+                   help="city, and anything worth knowing such as a closing "
+                        "date or a right-to-work condition (repeatable)")
+    p.add_argument("--profile",
+                   help="profile.json to score the titles against "
+                        "(default: the plugin's config/profile.json)")
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args(argv)
 
@@ -119,8 +166,10 @@ def main(argv=None):
             if not line.startswith("#"):   # '#' lines are labels, not links
                 seen.add(canonical(line))
 
-    titles = list(args.title)
-    added, skipped, added_titles = [], [], []
+    def at(lst, i):
+        return lst[i] if i < len(lst) else ""
+
+    added, skipped, added_meta = [], [], []
     for i, raw in enumerate(urls):
         url = raw.strip().strip("<>\"'),.")
         reason = check(url)
@@ -133,13 +182,17 @@ def main(argv=None):
             continue
         seen.add(key)
         added.append(key)
-        added_titles.append(titles[i] if i < len(titles) else "")
+        added_meta.append({"title": at(args.title, i),
+                           "company": at(args.company, i),
+                           "country": at(args.country, i),
+                           "location": at(args.location, i)})
 
     block = ([f"# {args.label}"] if args.label and added else []) + added
     if not args.dry_run and added:
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text("\n".join(existing + block) + "\n")
-        _append_detail(out, args.label, added, added_titles)
+        _append_detail(out, args.label, added, added_meta,
+                       _load_profile(args.profile))
 
     print(f"added {len(added)}, skipped {len(skipped)} "
           f"({len(existing) + len(added)} rows total in {out})")
