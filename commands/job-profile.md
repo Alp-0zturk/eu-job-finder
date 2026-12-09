@@ -56,7 +56,7 @@ Then check the obvious failure modes:
 - **Roles present** that they do not want — remove the key from `role_titles` in the JSON.
 - **Skills missed** because the CV words them differently — add with `--add-skill "<skill>"`.
 - **Seniority** — senior, lead, principal, manager and architect titles are rejected outright,
-  as is anything demanding more than `max_years_experience` (default 3). If the user wants
+  as is anything demanding more than `max_years_experience` (default 1). If the user wants
   those roles too, rebuild with `--level any`. For a stricter list that requires an explicit
   junior/graduate/intern signal, use `--level entry-strict`.
 

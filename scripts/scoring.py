@@ -2,6 +2,8 @@
 
 import re
 
+from filters import required_years
+
 _WORD_CACHE = {}
 
 
@@ -87,22 +89,21 @@ def score_job(job, profile, require_title_match=True):
             total += weight
             detail["seniority"].append(f"{term}")
 
-    # Experience demands stated in the body.
-    m = re.search(r"(\d{1,2})\s*\+?\s*(?:-\s*\d{1,2}\s*)?(?:years|yrs|jahre|ans|jaar)", body, re.I)
-    if m:
-        try:
-            yrs = int(m.group(1))
-            if yrs >= 8:
-                total -= 10
-                detail["penalty"].append(f"{yrs}+ years required")
-            elif yrs >= 5:
-                total -= 6
-                detail["penalty"].append(f"{yrs}+ years required")
-            elif yrs >= 3:
-                total -= 2
-                detail["penalty"].append(f"{yrs}+ years required")
-        except ValueError:
-            pass
+    # Experience demands stated in the body. Read through filters so that a
+    # company's own boast ("our team has 10 years of experience", "founded 8
+    # years ago") is not charged to the candidate: penalising those sank the
+    # graduate adverts that talk up their team.
+    yrs = required_years(body)
+    if yrs is not None:
+        if yrs >= 8:
+            total -= 10
+            detail["penalty"].append(f"{yrs}+ years required")
+        elif yrs >= 5:
+            total -= 6
+            detail["penalty"].append(f"{yrs}+ years required")
+        elif yrs >= 3:
+            total -= 2
+            detail["penalty"].append(f"{yrs}+ years required")
 
     # --- language requirements ---------------------------------------------
     for phrase, weight in profile.get("language_penalty", {}).items():

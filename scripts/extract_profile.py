@@ -44,6 +44,15 @@ ROLE_TAXONOMY = {
     "research engineer": 10, "deep learning": 9, "nlp engineer": 10,
     "computer vision": 9, "llm engineer": 12, "applied scientist": 11,
     "research scientist": 10, "ai developer": 11,
+    # graduate schemes and entry programmes, which are worded as the role
+    "graduate data analyst": 14, "graduate data scientist": 14,
+    "graduate data engineer": 13, "graduate analyst": 12,
+    "graduate data": 13, "data graduate": 13, "analytics graduate": 12,
+    "graduate scheme": 10, "graduate programme": 10, "graduate program": 10,
+    "graduate analytics": 12, "junior data": 13, "data intern": 12,
+    "analytics intern": 12, "data science intern": 13,
+    "machine learning intern": 13, "data internship": 12,
+    "absolventenprogramm": 10, "trainee data": 12,
     # adjacent engineering
     "python developer": 10, "software engineer": 7, "backend engineer": 6,
     "software developer": 7, "platform engineer": 6, "cloud engineer": 7,
@@ -281,10 +290,15 @@ def build_profile(cv_text, letter_text, extra_roles, extra_skills,
     for lang in languages:
         language_penalty.update(LANGUAGE_PENALTY_TEMPLATES.get(lang.lower(), {}))
 
-    # Search queries for the keyword-based sources (Adzuna, Jooble).
-    queries = sorted(
-        (r for r, w in roles.items() if w >= 11 and " " in r),
-        key=lambda r: -roles[r])[:8]
+    # Search queries for the keyword-based sources (Platsbanken, Adzuna, Jooble).
+    core = sorted((r for r, w in roles.items() if w >= 11 and " " in r
+                   and not r.startswith(("graduate", "junior", "trainee"))),
+                  key=lambda r: -roles[r])[:8]
+    # Those sources are keyword searches, so graduate roles are only found if
+    # they are asked for by name - a plain "data analyst" query misses
+    # "Graduate Data Analyst" on some boards and ranks it low on others.
+    grad = [f"graduate {r}" for r in core[:3]] + [f"junior {r}" for r in core[:2]]
+    queries = core + grad
 
     return {
         "label": label,
@@ -298,7 +312,7 @@ def build_profile(cv_text, letter_text, extra_roles, extra_skills,
         # Only entry-level work is wanted: senior/lead/principal titles and
         # postings demanding more than max_years_experience are dropped outright.
         "experience_level": "entry",
-        "max_years_experience": 3,
+        "max_years_experience": 1,
         # The best-matching role in a job title must carry at least this weight,
         # so a generic "software engineer" cannot qualify on skill overlap alone.
         "min_title_role_weight": 8,
@@ -340,8 +354,9 @@ def main(argv=None):
                    default="entry",
                    help="experience level to target (default entry: entry, "
                         "graduate and internship roles only)")
-    p.add_argument("--max-years", type=int, default=3,
-                   help="most years of experience a posting may demand (default 3)")
+    p.add_argument("--max-years", type=int, default=1,
+                   help="most years of experience a posting may demand (default 1). "
+                        "Set it to roughly the experience you have.")
     p.add_argument("--min-title-role-weight", type=float, default=8.0,
                    help="how on-target a job title must be to count at all "
                         "(default 8; lower widens to adjacent roles)")

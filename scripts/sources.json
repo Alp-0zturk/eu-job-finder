@@ -103,14 +103,21 @@
       "graphcore",
       "cabify",
       "typeform",
-      "wallapop"
+      "wallapop",
+      "trivago",
+      "peak",
+      "form3",
+      "oura",
+      "mangroup"
     ],
     "lever": [
       "spotify",
       "swile",
       "pigment",
       "360learning",
-      "zopa"
+      "zopa",
+      "matillion",
+      "palantir"
     ],
     "ashby": [
       "ramp",
@@ -123,7 +130,17 @@
       "trainline",
       "wayve",
       "frontify",
-      "satispay"
+      "satispay",
+      "pleo",
+      "notion",
+      "poolside",
+      "cohere",
+      "qonto",
+      "alan",
+      "swan",
+      "ledger",
+      "dust",
+      "photoroom"
     ]
   }
 }

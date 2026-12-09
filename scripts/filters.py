@@ -16,16 +16,34 @@ COURSE_TITLE = [
     r"\bcertification program\b", r"\bcertificate program\b", r"\bcertificaat\b",
     r"\bdiploma\b", r"\bmooc\b", r"\bonline degree\b", r"\bdegree program\b",
     r"\bsummer school\b", r"\bwinter school\b", r"\bscholarship\b",
-    r"\btraining program(me)?\b", r"\btraining course\b", r"\bupskilling\b",
+    r"\btraining course\b", r"\bupskilling\b",
     r"\breskilling\b", r"\blearn (python|sql|data|to code)\b",
     r"\benrol(l)?\b", r"\btuition\b", r"\bstudy program(me)?\b",
-    r"\bacademy program(me)?\b", r"\btraineeship application\b",
+
     # German / Dutch / French learning adverts, very common on EU boards
     r"\bweiterbildung\b", r"\bumschulung\b", r"\bausbildung\b", r"\bazubi\b",
     r"\bduales studium\b", r"\bstudiengang\b", r"\bfernstudium\b",
     r"\bfortbildung\b", r"\blehrgang\b", r"\bschulung\b", r"\bqualifizierung\b",
     r"\bbildungsgutschein\b", r"\bopleiding\b", r"\bstudieren\b",
     r"\bformation\b", r"\balternance\b", r"\bapprentissage\b", r"\bstudium\b",
+]
+
+# Only a course advert when the title carries no employment wording. An
+# employer's "Graduate Training Programme" is a job you apply to; a
+# "Data Analytics Training Program" with no graduate framing is something you
+# enrol in and usually pay for.
+COURSE_TITLE_SOFT = [
+    r"\btraining program(me)?\b", r"\bacademy program(me)?\b",
+    r"\btraineeship application\b", r"\bprogram(me)? for beginners\b",
+    r"\bcareer program(me)?\b", r"\bentry program(me)?\b",
+]
+
+# Wording that marks a posting as an employer's own hire, not a course.
+EMPLOYMENT_WORDING = [
+    r"\bgraduate\b", r"\btrainee\b", r"\bapprentice\b", r"\bjunior\b",
+    r"\bintern\b", r"\binternship\b", r"\bnew grad\b", r"\bentry[- ]level\b",
+    r"\banalyst\b", r"\bengineer\b", r"\bscientist\b", r"\bdeveloper\b",
+    r"\bconsultant\b", r"\bassociate\b", r"\bspecialist\b",
 ]
 
 # Matched against the company / board name: known course sellers.
@@ -114,10 +132,42 @@ _YEARS = re.compile(
 _EXP_WORD = re.compile(
     r"experien|erfahrung|exp[eé]rience|ervaring|esperienza|experiencia|"
     r"background|track record|anciennet", re.I)
+
+# Years that belong to the employer, not to the applicant. Graduate adverts
+# routinely boast "our team has 10 years of experience" or "you will join
+# colleagues with 5-15 years of experience"; reading those as a demand rejects
+# precisely the postings a graduate should see. Matched against the words
+# immediately before the figure, so the attribution has to be attached to it.
+_OWNER_BEFORE = re.compile(
+    r"(?:our|their|its|the|my|his|her)\s+(?:\w+\s+){0,2}"
+    r"(?:teams?|compan(?:y|ies)|firms?|groups?|founders?|leadership|"
+    r"management|people|staff|colleagues?|experts?|consultants?|engineers?|"
+    r"scientists?|analysts?|practice|business(?:es)?|organi[sz]ations?|"
+    r"departments?|mentors?|supervisors?|partners?|clients?|customers?|"
+    r"programmes?|programs?|schemes?|platforms?|products?|history|founding)"
+    r"(?:\s+\w+){0,5}[\s,]*$"
+    r"|colleagues?\s+(?:who|with)(?:\s+\w+){0,4}[\s,]*$"
+    r"|\b(?:from|alongside|among(?:st)?|beside|with|under)\s+(?:\w+\s+){0,2}"
+    r"(?:experts?|colleagues?|mentors?|engineers?|scientists?|analysts?|"
+    r"professionals?|specialists?|leaders?|practitioners?|researchers?)"
+    r"(?:\s+(?:who|with|having))?(?:\s+\w+){0,3}[\s,]*$"
+    r"|\bwe\s+(?:have|bring|combine|boast|count|offer|share)"
+    r"(?:\s+\w+){0,4}[\s,]*$"
+    r"|\b(?:founded|established|operating|trading|in business|around)"
+    r"(?:\s+\w+){0,3}[\s,]*$",
+    re.I)
+
+# "20 years of combined experience" attributes itself after the figure.
+_OWNER_AFTER = re.compile(
+    r"^\s*(?:years?|yrs?|jahre?n?|ans|jaar|anni|a.os)?\s*(?:of\s+)?"
+    r"(?:combined|collective|cumulative|aggregate|shared|joint)\b",
+    re.I)
 _SENIOR_RE = [re.compile(p, re.I) for p in SENIOR_TITLE]
 _ENTRY_RE = [re.compile(p, re.I) for p in ENTRY_TITLE]
 
 _C_TITLE = [re.compile(p, re.I) for p in COURSE_TITLE]
+_C_TITLE_SOFT = [re.compile(p, re.I) for p in COURSE_TITLE_SOFT]
+_EMPLOYMENT = [re.compile(p, re.I) for p in EMPLOYMENT_WORDING]
 _C_BODY = [re.compile(p, re.I) for p in COURSE_BODY]
 _NOT_VAC = [re.compile(p, re.I) for p in NOT_A_VACANCY]
 _STUDENT = [re.compile(p, re.I) for p in STUDENT_ONLY]
@@ -137,12 +187,11 @@ def _first_match(patterns, text):
     return None
 
 
-def required_years(text):
-    """Lowest number of years of experience the posting actually demands.
+def years_demanded(text):
+    """Every years-of-experience figure the posting states, as lower bounds.
 
-    Takes the minimum lower bound across experience sentences, so a posting
-    asking "2 years of Python and 5 years of SQL" counts as 2. Being lenient
-    here avoids throwing away reachable roles.
+    Only sentences actually about experience are read, so "founded 5 years ago"
+    is ignored, and a range like "2-4 years" contributes its lower bound of 2.
     """
     text = str(text or "")
     found = []
@@ -154,9 +203,26 @@ def required_years(text):
                 low = int(m.group(1))
             except (TypeError, ValueError):
                 continue
-            if 0 <= low <= 25:
-                found.append(low)
-    return min(found) if found else None
+            if not 0 <= low <= 25:
+                continue
+            before = sentence[max(0, m.start() - 80):m.start()]
+            after = sentence[m.start():m.start() + 60]
+            if _OWNER_BEFORE.search(before) or _OWNER_AFTER.search(
+                    after[m.end() - m.start():]):
+                continue
+            found.append(low)
+    return sorted(found)
+
+
+def required_years(text):
+    """The most lenient figure the posting states, or None.
+
+    A posting asking "2 years of Python and 5 years of SQL" counts as 2: the
+    lowest stated bar is the one worth testing against, because the others are
+    usually skill-specific wishes rather than the entry requirement.
+    """
+    found = years_demanded(text)
+    return found[0] if found else None
 
 
 def seniority_reject_reason(job, level="entry", max_years=3):
@@ -181,9 +247,19 @@ def seniority_reject_reason(job, level="entry", max_years=3):
                                    title, re.I):
         return f"above entry level ('{senior_hit}' in title)"
 
-    years = required_years(body)
-    if years is not None and years > max_years:
-        return f"requires {years}+ years of experience"
+    stated = years_demanded(body)
+    if stated:
+        lowest, highest = stated[0], stated[-1]
+        if lowest > max_years:
+            return f"requires {lowest}+ years of experience"
+        # Being lenient about the lowest figure is right when the bar is high,
+        # but at a low max_years it would let a clearly senior ad through on the
+        # strength of one modest skill-specific line ("5+ years required ...
+        # 1 year of SQL"). So a figure far above the limit rejects on its own.
+        if highest >= max_years + 4:
+            return (f"requires up to {highest}+ years of experience "
+                    f"(limit {max_years})")
+    years = stated[0] if stated else None
 
     if level == "entry-strict":
         entry_body = re.search(
@@ -205,6 +281,10 @@ def reject_reason(job, allow_student_jobs=False):
 
     hit = _first_match(_C_TITLE, title)
     if hit:
+        return f"course/training advert (title: '{hit}')"
+
+    hit = _first_match(_C_TITLE_SOFT, title)
+    if hit and not _first_match(_EMPLOYMENT, title):
         return f"course/training advert (title: '{hit}')"
 
     for seller in COURSE_COMPANY:

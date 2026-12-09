@@ -163,7 +163,7 @@ Only **entry-level, graduate and internship** roles are kept. Two things enforce
 
 - titles carrying `senior`, `sr`, `staff`, `principal`, `lead`, `head of`, `director`,
   `manager`, `architect`, `expert`, `II`/`III`, `Leiter`, `erfahrene` are rejected outright
-- postings whose body demands more than 3 years of experience are rejected, read from English,
+- postings whose body demands more than 1 year of experience are rejected, read from English,
   German, French, Dutch, Italian and Spanish phrasing
 
 Internships count as entry level and are kept — `Praktikum`, `stage`, `stagiaire`, `intern`.
@@ -176,7 +176,7 @@ graduates: `Werkstudent`, `Pflichtpraktikum`, thesis projects, PhD positions. Ad
 | `--level entry` | default. Drops senior titles and >3-year demands; keeps postings that state no level |
 | `--level entry-strict` | additionally requires an explicit entry-level signal — a much shorter, cleaner list |
 | `--level any` | no seniority filtering |
-| `--max-years N` | change the experience ceiling (default 3) |
+| `--max-years N` | change the experience ceiling (default 1) |
 
 `entry` is the default because most EU postings state no level at all; `entry-strict` typically
 returns a third as many rows, all of them explicitly junior. Try both and keep what suits you.
@@ -190,7 +190,7 @@ returns a third as many rows, all of them explicitly junior. Try both and keep w
 | Arbeitnow | pan-European, strongest in DE/AT/CH/NL/FR/UK; ~3,300 postings per run |
 | Remotive, Jobicy, Himalayas | remote roles, filtered to Europe-eligible |
 | Platsbanken (JobTech) | **Sweden's official national job bank** — every advertised Swedish vacancy, no key |
-| Greenhouse, Lever, Ashby | 44 company career sites across the UK, DACH, Benelux, France, Nordics and Southern Europe |
+| Greenhouse, Lever, Ashby | 61 company career sites across the UK, DACH, Benelux, France, Nordics and Southern Europe |
 | Adzuna *(optional key)* | national job boards across 10 countries including the **UK** |
 | Jooble *(optional key)* | 15 more countries including the Nordics and CEE |
 
@@ -198,6 +198,13 @@ returns a third as many rows, all of them explicitly junior. Try both and keep w
 no open API and their terms disallow scraping, so `/eu-job-finder:find-jobs` has Claude search
 them and pass any individual postings through `scripts/add_links.py`, which re-checks and
 deduplicates them before they reach `apply.txt`.
+
+> **Where named graduate schemes live.** The UK and EU graduate boards — Gradcracker, Bright
+> Network, TargetJobs, Prosple, Milkround, JobTeaser — carry most postings actually *titled*
+> "Graduate Data Analyst", and all of them refuse automated requests (HTTP 403). Layer 1 cannot
+> see them at all. Two things reach them: the **Adzuna key**, which indexes a good share of the
+> UK graduate market, and Layer 2's web search. Without the key, expect Layer 1 to return
+> internships and junior-titled roles rather than named graduate programmes.
 
 ### Widening coverage
 

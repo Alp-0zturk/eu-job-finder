@@ -71,7 +71,7 @@ Useful flags on `jobfind.py`:
 | `--level entry` | default: entry, graduate and internship roles only |
 | `--level entry-strict` | also require an explicit entry-level signal; a much shorter list |
 | `--level any` | no seniority filtering |
-| `--max-years N` | most years of experience a posting may demand (default 3) |
+| `--max-years N` | most years of experience a posting may demand (default 1) |
 | `--ignore-language-barrier` | keep postings demanding a language the user does not speak |
 | `--zone europe` | **default** — the whole continent: UK, EU, EEA, Switzerland, Nordics, Balkans, Turkey |
 | `--zone eu+uk` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland + UK |

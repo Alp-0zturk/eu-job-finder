@@ -574,7 +574,7 @@ def search(args, log):
                        else profile.get("languages_known") or {})
     level = args.level or profile.get("experience_level", "entry")
     max_years = (args.max_years if args.max_years is not None
-                 else profile.get("max_years_experience", 3))
+                 else profile.get("max_years_experience", 1))
 
     log(f"profile: {profile.get('label', profile_path.name)}")
     if profile.get("cv_source"):
@@ -765,7 +765,8 @@ def main(argv=None):
                         "entry-strict: also require an explicit entry-level signal. "
                         "any: no seniority filtering")
     p.add_argument("--max-years", type=int,
-                   help="most years of experience a posting may demand (default 3)")
+                   help="most years of experience a posting may demand "
+                        "(default: the profile's value, or 1)")
     p.add_argument("--zone", choices=sorted(geo.ZONES), default=geo.DEFAULT_ZONE,
                    help="europe (default): the whole continent including the UK, "
                         "Nordics, Balkans and Turkey. Narrower: eu+uk (EU/EEA/CH "

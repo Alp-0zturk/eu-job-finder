@@ -99,7 +99,7 @@ def tool_analyze_cv(params):
     )
     profile["min_title_role_weight"] = 8
     profile["experience_level"] = params.get("level") or "entry"
-    profile["max_years_experience"] = int(params.get("max_years", 3))
+    profile["max_years_experience"] = int(params.get("max_years", 1))
 
     PROFILE_PATH.parent.mkdir(parents=True, exist_ok=True)
     PROFILE_PATH.write_text(json.dumps(profile, indent=2, ensure_ascii=False) + "\n")
@@ -326,7 +326,9 @@ TOOLS = [
                 "level": {"type": "string", "enum": ["entry", "entry-strict", "any"],
                           "description": "Experience level to target. Default entry."},
                 "max_years": {"type": "integer",
-                              "description": "Most years of experience a posting may demand. Default 3."},
+                              "description": ("Most years of experience a posting may "
+                                              "demand. Default 1; set it to roughly the "
+                                              "experience the user has.")},
                 "min_score": {"type": "number",
                               "description": "Relevance cutoff. Default 14."},
                 "add_roles": {"type": "array", "items": {"type": "string"},
