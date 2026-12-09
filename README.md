@@ -199,6 +199,20 @@ no open API and their terms disallow scraping, so `/eu-job-finder:find-jobs` has
 them and pass any individual postings through `scripts/add_links.py`, which re-checks and
 deduplicates them before they reach `apply.txt`.
 
+Links added this way can carry a label, and the label survives a rewrite:
+
+```
+python3 scripts/add_links.py -o apply.txt \
+  --label "UNVERIFIED - found by web search, not opened to confirm" \
+  --url https://... --title "Employer - Role (location, deadline)"
+```
+
+The label is written as a `# ...` line above the block. Everything from the
+first `#` line to the end of `apply.txt` is treated as hand-added: `jobfind.py`
+carries it across even under `--mode replace`, and keeps the matching rows in
+the review table, because the engine did not find those links and will not find
+them again.
+
 > **Where named graduate schemes live.** The UK and EU graduate boards — Gradcracker, Bright
 > Network, TargetJobs, Prosple, Milkround, JobTeaser — carry most postings actually *titled*
 > "Graduate Data Analyst", and all of them refuse automated requests (HTTP 403). Layer 1 cannot

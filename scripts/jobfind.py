@@ -697,6 +697,17 @@ def write_output(args, kept, log):
                 existing.append(line)
                 existing_set.add(canonical_url(line))
 
+    # Links added by hand sit below a '# ...' label written by add_links.py.
+    # The engine did not find them and will not find them again, so carry them
+    # across a rewrite instead of destroying them.
+    labelled = []
+    if out_path.exists() and args.mode != "append":
+        lines_in = [ln.strip() for ln in out_path.read_text().splitlines()]
+        first = next((i for i, ln in enumerate(lines_in)
+                      if ln.startswith("#")), None)
+        if first is not None:
+            labelled = [ln for ln in lines_in[first:] if ln]
+
     new_rows = [j for j in kept if j["canonical"] not in existing_set]
 
     if args.dry_run:
@@ -712,6 +723,13 @@ def write_output(args, kept, log):
         lines = existing + [j["canonical"] for j in new_rows]
     else:
         lines = [j["canonical"] for j in kept]
+        if labelled:
+            found = {ln for ln in lines}
+            kept_labelled = [ln for ln in labelled
+                             if ln.startswith("#") or ln not in found]
+            links = sum(1 for ln in kept_labelled if not ln.startswith("#"))
+            lines = lines + kept_labelled
+            log(f"kept {links} hand-added link(s) below their label")
     out_path.write_text("\n".join(lines) + ("\n" if lines else ""))
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -725,7 +743,16 @@ def write_output(args, kept, log):
             j["canonical"],
         ]) for j in kept
     ]
-    detail_path.write_text(f"# generated {stamp}\n" + header + "\n".join(rows) + "\n")
+    # Carry the review-table rows for the hand-added links across too.
+    manual_rows = []
+    if labelled and detail_path.exists():
+        urls = {ln for ln in labelled if not ln.startswith("#")}
+        for line in detail_path.read_text().splitlines():
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) > 7 and parts[7] in urls:
+                manual_rows.append(line.rstrip("\n"))
+    detail_path.write_text(f"# generated {stamp}\n" + header
+                           + "\n".join(rows + manual_rows) + "\n")
 
     log(f"\nwrote {len(new_rows)} new links ({len(lines)} rows total) -> {out_path}")
     log(f"review table -> {detail_path}")

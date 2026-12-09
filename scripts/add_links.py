@@ -74,11 +74,32 @@ def check(url):
     return None
 
 
+def _append_detail(out, label, urls, titles):
+    """Mirror the added links into the review table, if there is one."""
+    detail = out.with_name(out.stem + "_detail.tsv")
+    if not detail.exists():
+        return
+    rows = []
+    for url, title in zip(urls, titles):
+        rows.append("\t".join(["", title or "(added by hand)", "", "", "",
+                                label or "web-search", "", url]))
+    with detail.open("a") as f:
+        f.write("\n".join(rows) + "\n")
+    print(f"  mirrored {len(rows)} row(s) into {detail.name}")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Append job URLs to apply.txt safely.")
     p.add_argument("-o", "--output", default="apply.txt")
     p.add_argument("--url", action="append", default=[],
                    help="a URL to add (repeatable); otherwise read stdin")
+    p.add_argument("--label",
+                   help="write a '# ...' header line above the block of links "
+                        "being added, to mark where they came from and how "
+                        "much they can be trusted")
+    p.add_argument("--title", action="append", default=[],
+                   help="a one-line description for the URL in the same "
+                        "position (repeatable); written to the review table")
     p.add_argument("--dry-run", action="store_true")
     args = p.parse_args(argv)
 
@@ -92,12 +113,15 @@ def main(argv=None):
     if out.exists():
         for line in out.read_text().splitlines():
             line = line.strip()
-            if line:
-                existing.append(line)
+            if not line:
+                continue
+            existing.append(line)
+            if not line.startswith("#"):   # '#' lines are labels, not links
                 seen.add(canonical(line))
 
-    added, skipped = [], []
-    for raw in urls:
+    titles = list(args.title)
+    added, skipped, added_titles = [], [], []
+    for i, raw in enumerate(urls):
         url = raw.strip().strip("<>\"'),.")
         reason = check(url)
         if reason:
@@ -109,10 +133,13 @@ def main(argv=None):
             continue
         seen.add(key)
         added.append(key)
+        added_titles.append(titles[i] if i < len(titles) else "")
 
+    block = ([f"# {args.label}"] if args.label and added else []) + added
     if not args.dry_run and added:
         out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text("\n".join(existing + added) + "\n")
+        out.write_text("\n".join(existing + block) + "\n")
+        _append_detail(out, args.label, added, added_titles)
 
     print(f"added {len(added)}, skipped {len(skipped)} "
           f"({len(existing) + len(added)} rows total in {out})")
