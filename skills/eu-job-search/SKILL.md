@@ -127,8 +127,13 @@ posting is a course, leave it out.
 - duplicates are removed by canonical URL, with tracking parameters stripped
 **Work authorisation is a harder barrier than any skill gap.** Every posting body is read
 for it and the review table's `work_auth` column says what it found: `needs-own-permit`,
-`no-sponsorship`, `sponsors-visa`, `sponsorship-unclear`, `silent` or `not-checked`, with the
-posting's own words quoted in `work_auth_said`. Nothing is dropped for it unless the profile
+`no-sponsorship`, `no-future-sponsorship`, `sponsors-visa`, `sponsorship-unclear`, `silent`
+or `not-checked`, with the posting's own words quoted in `work_auth_said`. The `fit` column
+turns that into what it means for this user — `blocked`, `time-limited`, `permit-unstated`,
+`check`, `ok` — using `work_authorization` and `needs_sponsorship_later` from the profile.
+Report `fit`, not raw scores alone: the highest-scoring row is worth nothing if it is
+`blocked`. Never read `permit-unstated` as "fine" — it means the posting is silent about a
+country the user is not authorised for. Nothing is dropped for it unless the profile
 has a `work_authorization` field, because guessing someone's immigration status wrong either
 buries good jobs or hides a hard requirement. When reporting results, say which of the
 user's top matches carry a restriction and quote the line — do not present a `silent` posting

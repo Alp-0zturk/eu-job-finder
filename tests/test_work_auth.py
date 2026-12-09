@@ -5,6 +5,9 @@ Every sentence below was taken verbatim from a live job posting in a
 
   R  a restriction on the applicant - the employer will not sponsor, or
      the applicant must already hold the right to work
+  F  the employer wants somebody who will never need sponsoring, which
+     rules out a time-limited permit such as a UK Graduate visa even
+     though it allows work today
   S  the employer offers visa or work-permit sponsorship
   N  neither - most of these mention "sponsor", "visa" or "permit" in a
      sense that has nothing to do with immigration, and are the reason
@@ -144,8 +147,8 @@ CASES = [
     (125, "N", "Sponsored Ads) auf, steuerst Budgets effizient aus und optimierst kontinuierlich auf ROAS, ACoS und Umsatz."),
     (126, "R", "Residing in and legally permitted to work in the EU."),
     (127, "N", "Continuous training programs and sponsored certifications."),
-    (128, "R", "To apply for this job you must have the legal right to work in the UK without sponsorship now or in the future Find Jobs in United Kingdom on Arbeitnow"),
-    (129, "R", "Unfortunately, we are unable to offer sponsorship for this position at this time, including to those on Graduate Visas."),
+    (128, "F", "To apply for this job you must have the legal right to work in the UK without sponsorship now or in the future Find Jobs in United Kingdom on Arbeitnow"),
+    (129, "F", "Unfortunately, we are unable to offer sponsorship for this position at this time, including to those on Graduate Visas."),
     (130, "N", "Please keep an eye out on our Careers page for any updates regarding sponsorship."),
     (131, "N", "li Experienced leading interactions with Study Teams and Sponsor nbsp; ."),
     (132, "R", "p span data-teams= true strong span data-olk-copy-source= MessageBody Candidates must be legally authorized to work in the country of employment without employer sponsorship."),
@@ -168,7 +171,7 @@ CASES = [
     (151, "N", "(Lead CRA, if assigned) Oversee monitoring on complex studies; develop study-specific monitoring documents (e.g., CMP, deviation plan, report templates); finalize visit reports; train/coordinate CRAs; act as primary clinical monitoring contact for PM/Sponsor and handle CRA escalations."),
 ]
 
-RESTRICTION = {"no_sponsorship", "local_auth"}
+RESTRICTION = {"no_future_sponsorship", "no_sponsorship", "local_auth"}
 
 
 def main():
@@ -177,6 +180,8 @@ def main():
         kinds = {k for k, _ in work_auth_findings(sentence)}
         if label == "R":
             ok = bool(kinds & RESTRICTION)
+        elif label == "F":
+            ok = "no_future_sponsorship" in kinds
         elif label == "S":
             ok = "sponsorship" in kinds
         else:

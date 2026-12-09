@@ -7,6 +7,10 @@ words travel with the finding so a human can check them.
 
 Three kinds of finding:
 
+  no_future_sponsorship
+                   the employer wants someone who will never need
+                   sponsoring - which rules out a time-limited permit such
+                   as a UK Graduate visa even though it allows work today
   no_sponsorship   the employer says it will not sponsor a visa
   local_auth       the posting requires authorisation you must already hold
   sponsorship      the employer says it does sponsor visas / work permits
@@ -22,7 +26,8 @@ import re
 
 __all__ = ["work_auth_findings", "work_auth_label", "WORK_AUTH_KINDS"]
 
-WORK_AUTH_KINDS = ("no_sponsorship", "local_auth", "sponsorship")
+WORK_AUTH_KINDS = ("no_future_sponsorship", "no_sponsorship", "local_auth",
+                   "sponsorship")
 
 _TOPIC = re.compile(
     r"\bvisas?\b|\bpermits?\b|sponsor|right\s+to\s+work|to\s+work\s+(in|from|for)"
@@ -51,6 +56,23 @@ _SPONSOR_IMMIG = re.compile(r"""
     | get\s+you\s+a\s+visa
     | eligible\s+for\s+visa\s+sponsorship
 """, re.I | re.X)
+
+# A demand that you never need sponsoring, not merely that you can work
+# today. This matters to anyone on a time-limited permit: a UK Graduate
+# visa allows work for two years with no sponsor, so "right to work now"
+# is satisfied and "now or in the future" is not. All three wordings below
+# were taken from live UK postings.
+_NO_FUTURE_SPONSOR = re.compile(r"""
+      without\s+(?:visa\s+|employer\s+|any\s+)?sponsorship\s+
+        (?:now\s+(?:or|and)\s+)?in\s+the\s+future
+    | (?:right|eligibility)\s+to\s+work[^.]{0,60}?
+        now\s+(?:or|and)\s+in\s+the\s+future
+    | (?:indefinite|unrestricted|permanent)\s+
+        (?:leave\s+to\s+remain|right\s+to\s+work)
+""", re.I | re.X)
+
+# An explicit exclusion of the Graduate route, which some employers name.
+_GRADUATE_VISA = re.compile(r"graduate\s+(?:route\s+)?visas?", re.I)
 
 # "without sponsorship" needs no other negation cue.
 _WITHOUT_SPONSOR = re.compile(
@@ -166,6 +188,15 @@ def work_auth_findings(text):
         if not _TOPIC.search(chunk):
             continue
 
+        m = _NO_FUTURE_SPONSOR.search(chunk)
+        if m and not _DUTY.search(_window(chunk, m, 80, 40)):
+            out.append(("no_future_sponsorship", _window(chunk, m)))
+            continue
+        m = _GRADUATE_VISA.search(chunk)
+        if m and _NEG.search(_window(chunk, m, 140, 40)):
+            out.append(("no_future_sponsorship", _window(chunk, m)))
+            continue
+
         for kind, pat in (("local_auth", _ALREADY_HELD),
                           ("no_sponsorship", _WITHOUT_SPONSOR)):
             m = pat.search(chunk)
@@ -210,7 +241,14 @@ def work_auth_label(text):
     and quote both halves, not to guess and send the reader the wrong way.
     """
     kinds = {k for k, _ in work_auth_findings(text)}
-    restricted = kinds & {"no_sponsorship", "local_auth"}
+    restricted = kinds & {"no_future_sponsorship", "no_sponsorship",
+                          "local_auth"}
+    # "never needs sponsoring" is a stronger statement than "we will not
+    # sponsor", and it outranks an offer of sponsorship elsewhere in the
+    # text, because it is a condition on the applicant rather than a
+    # description of what the employer is willing to do.
+    if "no_future_sponsorship" in kinds:
+        return "no-future-sponsorship"
     if "sponsorship" in kinds and restricted:
         return "sponsorship-unclear"
     if "no_sponsorship" in kinds:

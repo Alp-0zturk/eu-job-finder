@@ -118,7 +118,7 @@ def _append_detail(out, label, urls, meta, profile):
             unscored += 1
         rows.append("\t".join([
             score, m["title"] or "(added by hand)", m["company"],
-            m["country"], m["location"], tag, matched, url,
+            m["country"], m["location"], tag, matched, url, "",
             # no posting body was fetched for a hand-added link, so its
             # work authorisation was never checked - which is not the same
             # as a posting that was read and said nothing

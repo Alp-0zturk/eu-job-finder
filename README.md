@@ -168,13 +168,29 @@ goes in the review table's last two columns:
 |---|---|
 | `needs-own-permit` | you must already hold the right to work there ("a valid work and residence permit is required for non-EU applicants") |
 | `no-sponsorship` | the employer says it will not sponsor ("We do not sponsor visas") |
+| `no-future-sponsorship` | the employer wants someone who will **never** need sponsoring ("the legal right to work in the UK without sponsorship now or in the future", "including to those on Graduate Visas") |
 | `sponsors-visa` | the employer says it will ("Visa sponsorship: we sponsor visas for the right candidates") |
 | `sponsorship-unclear` | the posting says **both** — read it yourself; see below |
 | `silent` | the body was read and says nothing about it |
 | `not-checked` | no body was ever fetched (links added by hand) |
 
 `work_auth_said` quotes the posting's own words, so you can judge the call without opening
-the page.
+the page. `work_auth` says what the **posting** says; the `fit` column says what that means
+for **you**, and the two are kept apart on purpose — conflating them is how a routine "right
+to work required" line gets read as a refusal.
+
+| `fit` | means |
+|---|---|
+| `blocked` | you cannot take this: it needs authorisation you do not have, or demands someone who will never need sponsoring |
+| `time-limited` | you can take it now, but this employer says it will not sponsor, so the job cannot outlast your permit |
+| `permit-unstated` | it is in a country your `work_authorization` does not cover and the posting says nothing either way — you would need a permit or sponsorship, and will have to ask |
+| `check` | the posting says both things |
+| `ok` | nothing in the posting stands in your way |
+
+`permit-unstated` exists because silence is the normal case and must not be reported as `ok`.
+Holding the right to work in one country says nothing about the next one: with
+`work_authorization: ["germany"]`, a Swedish posting that never mentions permits is
+not clear — it is simply unexamined, and for most readers it means sponsorship.
 
 Two limits worth knowing:
 
@@ -198,9 +214,18 @@ requirement. To have the engine act on it, say where you may already work:
 
 Accepted values are zone names (`eu`, `eea`, `eea+ch`, `eu+uk`, `europe`) and country names,
 in any mix: `["germany", "uk"]`. An empty list, `[]`, means you hold no right to work in
-Europe yet. With the field set, `--work-auth drop` removes postings that rule you out;
-`--work-auth flag` (the default) keeps them and records why. With the field absent, the
-engine only labels, whatever the flag says.
+Europe yet.
+
+If your right to work is **time-limited** — a post-study or graduate visa, a working-holiday
+permit — add `"needs_sponsorship_later": true`. Such a permit allows work today with no
+sponsor, so "you must have the right to work here" is satisfied while "without sponsorship
+now or in the future" is not. With it set, an employer who says it never sponsors is marked
+`time-limited` rather than `ok`, because the job ends when the permit does.
+
+With the field set, `--work-auth drop` removes postings that rule you out; `--work-auth flag`
+(the default) keeps them and records why. `time-limited` is never dropped — it is a job you
+can actually take. With `work_authorization` absent, the engine only labels, whatever the
+flag says.
 
 Detection is tested against 146 sentences taken verbatim from live postings
 (`tests/test_work_auth.py`), 84 of which mention "sponsor", "visa" or "permit" in a sense

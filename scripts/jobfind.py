@@ -577,6 +577,7 @@ def search(args, log):
     max_years = (args.max_years if args.max_years is not None
                  else profile.get("max_years_experience", 1))
     authorized = _authorized_countries(profile)
+    needs_later = bool(profile.get("needs_sponsorship_later"))
 
     log(f"profile: {profile.get('label', profile_path.name)}")
     if authorized is None:
@@ -584,9 +585,11 @@ def search(args, log):
             "labelled, none dropped")
     else:
         log(f"work authorisation: may already work in "
-            f"{', '.join(sorted(authorized)) or '(nowhere recorded)'}; "
-            f"postings that rule that out will be "
-            f"{'dropped' if args.work_auth == 'drop' else 'labelled'}")
+            f"{', '.join(sorted(authorized)) or '(nowhere recorded)'}"
+            + ("; will need sponsoring later, so employers who say they "
+               "never sponsor are marked time-limited" if needs_later else "")
+            + f"; postings that rule you out will be "
+              f"{'dropped' if args.work_auth == 'drop' else 'labelled'}")
     if profile.get("cv_source"):
         log(f"built from: {profile['cv_source']}")
     log(f"zone: {args.zone}   min score: {min_score}")
@@ -674,11 +677,8 @@ def search(args, log):
         # the candidate may work and the posting rules that out.
         job["work_auth"] = work_auth_label(job.get("description", ""))
         job["work_auth_evidence"] = work_auth_findings(job.get("description", ""))
-        blocked = (
-            job["work_auth"] in ("no-sponsorship", "needs-own-permit")
-            and authorized is not None
-            and (job.get("country") or "").strip().lower() not in authorized)
-        if blocked:
+        job["work_auth_fit"] = _work_auth_fit(job, authorized, needs_later)
+        if job["work_auth_fit"] == "blocked":
             counts["work_auth_flagged"] += 1
             rejected_samples.setdefault("work_auth", []).append(
                 f"{job['title']} ({job['work_auth']}: "
@@ -732,6 +732,47 @@ def _auth_quote(job):
     return re.sub(r"\s+", " ", quote)[:400]
 
 
+def _work_auth_fit(job, authorized, needs_later):
+    """How a posting's work-authorisation wording lands for this person.
+
+    Separate from work_auth on purpose: that column says what the posting
+    says, this one says what it means for the reader, and conflating the
+    two is how a plain "right to work required" gets read as a refusal.
+
+      blocked          needs authorisation the profile does not claim - or
+                       demands somebody who will never need sponsoring,
+                       which a time-limited permit cannot satisfy at all
+      time-limited     can be taken now, but this employer says it will not
+                       sponsor, so the job cannot outlast the permit
+      check            the posting says both things; read it
+      permit-unstated  in a country the profile does not cover, and the
+                       posting says nothing either way - the common case,
+                       and the reason silence must not be reported as
+                       "ok": somebody with the right to work in one
+                       country still needs a permit for the next one
+      ok               no obstacle for this reader
+      ""               no body was fetched, or nothing is known of the
+                       reader's right to work
+    """
+    label = job.get("work_auth") or ""
+    if authorized is None:
+        if not label:
+            return ""
+        return "ok" if label == "sponsors-visa" else "check"
+    here = (job.get("country") or "").strip().lower() in authorized
+    if label == "no-future-sponsorship":
+        return "blocked" if (needs_later or not here) else "ok"
+    if label in ("no-sponsorship", "needs-own-permit") and not here:
+        return "blocked"
+    if label == "no-sponsorship" and needs_later:
+        return "time-limited"
+    if label == "sponsorship-unclear":
+        return "check"
+    if label == "sponsors-visa":
+        return "ok"
+    return "ok" if here else "permit-unstated"
+
+
 def _authorized_countries(profile):
     """Countries the candidate may already work in, from the profile.
 
@@ -758,7 +799,7 @@ def _authorized_countries(profile):
 
 
 DETAIL_HEADER = ("score\ttitle\tcompany\tcountry\tlocation\tsource\tmatched"
-                 "\turl\twork_auth\twork_auth_said\n")
+                 "\turl\tfit\twork_auth\twork_auth_said\n")
 
 
 def write_output(args, kept, log):
@@ -818,8 +859,8 @@ def write_output(args, kept, log):
             j["company"].replace("\t", " "), j.get("country", ""),
             j["location"].replace("\t", " ")[:60], j["source"],
             ",".join(j["detail"]["title_roles"] + j["detail"]["skills"][:6]),
-            j["canonical"], j.get("work_auth") or "silent",
-            _auth_quote(j),
+            j["canonical"], j.get("work_auth_fit") or "",
+            j.get("work_auth") or "silent", _auth_quote(j),
         ]) for j in kept
     ]
     # Every link in apply.txt should have a row here, so the two files can
@@ -836,9 +877,11 @@ def write_output(args, kept, log):
                 want.discard(parts[7])
                 # rows written before the work_auth column existed, and
                 # hand-added rows, had no posting body fetched for them
-                if len(parts) < 9:
-                    parts.append("not-checked")
-                while len(parts) < 10:
+                while len(parts) < 9:
+                    parts.append("")
+                if len(parts) == 9:          # pre-fit rows: shift along
+                    parts = parts[:8] + [""] + parts[8:]
+                while len(parts) < 11:
                     parts.append("")
                 carried.append("\t".join(parts))
         if want:
