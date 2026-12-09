@@ -36,6 +36,7 @@ import filters  # noqa: E402
 import geo  # noqa: E402
 import language  # noqa: E402
 from scoring import score_job, strip_html  # noqa: E402
+from work_auth import work_auth_findings, work_auth_label  # noqa: E402
 
 PLUGIN_ROOT = HERE.parent
 UA = "eu-job-finder/1.0 (+personal job search; contact via the site you are reading)"
@@ -575,8 +576,17 @@ def search(args, log):
     level = args.level or profile.get("experience_level", "entry")
     max_years = (args.max_years if args.max_years is not None
                  else profile.get("max_years_experience", 1))
+    authorized = _authorized_countries(profile)
 
     log(f"profile: {profile.get('label', profile_path.name)}")
+    if authorized is None:
+        log("work authorisation: not set in the profile - postings will be "
+            "labelled, none dropped")
+    else:
+        log(f"work authorisation: may already work in "
+            f"{', '.join(sorted(authorized)) or '(nowhere recorded)'}; "
+            f"postings that rule that out will be "
+            f"{'dropped' if args.work_auth == 'drop' else 'labelled'}")
     if profile.get("cv_source"):
         log(f"built from: {profile['cv_source']}")
     log(f"zone: {args.zone}   min score: {min_score}")
@@ -594,7 +604,8 @@ def search(args, log):
 
     counts = {"total": len(jobs), "dup": 0, "geo": 0, "junk": 0,
               "too_senior": 0, "language": 0, "off_target": 0,
-              "low_score": 0, "kept": 0}
+              "low_score": 0, "work_auth_flagged": 0,
+              "work_auth_dropped": 0, "kept": 0}
     seen = set()
     kept = []
     rejected_samples = {}
@@ -657,6 +668,25 @@ def search(args, log):
         job["score"] = score
         job["detail"] = detail
         job["canonical"] = key
+
+        # What the posting says about work authorisation. This is recorded
+        # for every job; it only removes one when the profile says where
+        # the candidate may work and the posting rules that out.
+        job["work_auth"] = work_auth_label(job.get("description", ""))
+        job["work_auth_evidence"] = work_auth_findings(job.get("description", ""))
+        blocked = (
+            job["work_auth"] in ("no-sponsorship", "needs-own-permit")
+            and authorized is not None
+            and (job.get("country") or "").strip().lower() not in authorized)
+        if blocked:
+            counts["work_auth_flagged"] += 1
+            rejected_samples.setdefault("work_auth", []).append(
+                f"{job['title']} ({job['work_auth']}: "
+                f"{job['work_auth_evidence'][0][1][:110]})")
+            if args.work_auth == "drop":
+                counts["work_auth_dropped"] += 1
+                continue
+
         kept.append(job)
 
     kept.sort(key=lambda j: (-j["score"], j["company"]))
@@ -666,7 +696,8 @@ def search(args, log):
 
     log("\nfilter results")
     for k in ("total", "dup", "geo", "junk", "too_senior", "language",
-              "off_target", "low_score", "kept"):
+              "off_target", "low_score", "work_auth_flagged",
+              "work_auth_dropped", "kept"):
         log(f"  {k:12} {counts[k]}")
 
     if args.explain:
@@ -680,7 +711,54 @@ def search(args, log):
             "profile_path": str(profile_path)}
 
 
-DETAIL_HEADER = "score\ttitle\tcompany\tcountry\tlocation\tsource\tmatched\turl\n"
+def _auth_quote(job):
+    """The posting's own words about work authorisation, for the table.
+
+    The label alone asks the reader to take the engine's word for it; the
+    quote lets them judge it, which matters because 91 of these postings
+    say nothing at all and "silent" is not the same as "no permit needed".
+    """
+    findings = job.get("work_auth_evidence") or []
+    if job.get("work_auth") == "sponsorship-unclear":
+        # both halves, so the reader can see what the posting actually says
+        parts = [e for k, e in findings if k == "sponsorship"]
+        parts += [e for k, e in findings if k in ("no_sponsorship", "local_auth")]
+        quote = "  ||  ".join(parts[:2])
+    else:
+        ordered = ([e for k, e in findings
+                    if k in ("no_sponsorship", "local_auth")]
+                   + [e for _, e in findings])
+        quote = ordered[0] if ordered else ""
+    return re.sub(r"\s+", " ", quote)[:400]
+
+
+def _authorized_countries(profile):
+    """Countries the candidate may already work in, from the profile.
+
+    profile["work_authorization"] holds zone names from geo.ZONES ("eu",
+    "eea", "eu+uk") and/or country names. Absent or empty means the engine
+    knows of no right to work and only labels postings, never drops them -
+    which is also what it does when the field is missing, because guessing
+    somebody's immigration status the wrong way either buries good jobs or
+    hides a hard requirement.
+    """
+    if "work_authorization" not in profile:
+        return None
+    entries = profile.get("work_authorization") or []
+    if isinstance(entries, str):
+        entries = [entries]
+    countries = set()
+    for entry in entries:
+        key = str(entry).strip().lower()
+        if key in geo.ZONES:
+            countries |= geo.ZONES[key]
+        elif key:
+            countries.add(key)
+    return countries
+
+
+DETAIL_HEADER = ("score\ttitle\tcompany\tcountry\tlocation\tsource\tmatched"
+                 "\turl\twork_auth\twork_auth_said\n")
 
 
 def write_output(args, kept, log):
@@ -688,25 +766,25 @@ def write_output(args, kept, log):
     out_path = Path(args.output).expanduser()
     detail_path = out_path.with_name(out_path.stem + "_detail.tsv")
 
+    # apply.txt is two sections: the engine's own links, then - below a
+    # '# ...' label written by add_links.py - links added by hand. The
+    # engine did not find those and will not find them again, so they are
+    # carried across every run, and they must stay BELOW the label: an
+    # engine link written under it would read as unverified when it is not.
     existing = []
     existing_set = set()
-    if out_path.exists() and args.mode == "append":
-        for line in out_path.read_text().splitlines():
-            line = line.strip()
-            if line:
-                existing.append(line)
-                existing_set.add(canonical_url(line))
-
-    # Links added by hand sit below a '# ...' label written by add_links.py.
-    # The engine did not find them and will not find them again, so carry them
-    # across a rewrite instead of destroying them.
     labelled = []
-    if out_path.exists() and args.mode != "append":
+    if out_path.exists():
         lines_in = [ln.strip() for ln in out_path.read_text().splitlines()]
-        first = next((i for i, ln in enumerate(lines_in)
-                      if ln.startswith("#")), None)
-        if first is not None:
-            labelled = [ln for ln in lines_in[first:] if ln]
+        cut = next((i for i, ln in enumerate(lines_in)
+                    if ln.startswith("#")), None)
+        head = lines_in if cut is None else lines_in[:cut]
+        labelled = [] if cut is None else [ln for ln in lines_in[cut:] if ln]
+        if args.mode == "append":
+            for line in head:
+                if line:
+                    existing.append(line)
+                    existing_set.add(canonical_url(line))
 
     new_rows = [j for j in kept if j["canonical"] not in existing_set]
 
@@ -723,13 +801,13 @@ def write_output(args, kept, log):
         lines = existing + [j["canonical"] for j in new_rows]
     else:
         lines = [j["canonical"] for j in kept]
-        if labelled:
-            found = {ln for ln in lines}
-            kept_labelled = [ln for ln in labelled
-                             if ln.startswith("#") or ln not in found]
-            links = sum(1 for ln in kept_labelled if not ln.startswith("#"))
-            lines = lines + kept_labelled
-            log(f"kept {links} hand-added link(s) below their label")
+    if labelled:
+        found = set(lines)
+        kept_labelled = [ln for ln in labelled
+                         if ln.startswith("#") or ln not in found]
+        links = sum(1 for ln in kept_labelled if not ln.startswith("#"))
+        lines = lines + kept_labelled
+        log(f"kept {links} hand-added link(s) below their label")
     out_path.write_text("\n".join(lines) + ("\n" if lines else ""))
 
     stamp = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
@@ -740,19 +818,34 @@ def write_output(args, kept, log):
             j["company"].replace("\t", " "), j.get("country", ""),
             j["location"].replace("\t", " ")[:60], j["source"],
             ",".join(j["detail"]["title_roles"] + j["detail"]["skills"][:6]),
-            j["canonical"],
+            j["canonical"], j.get("work_auth") or "silent",
+            _auth_quote(j),
         ]) for j in kept
     ]
-    # Carry the review-table rows for the hand-added links across too.
-    manual_rows = []
-    if labelled and detail_path.exists():
-        urls = {ln for ln in labelled if not ln.startswith("#")}
+    # Every link in apply.txt should have a row here, so the two files can
+    # be read side by side. This run only scored the links it found, so for
+    # the rest - links added by hand, and links from an earlier run that the
+    # feeds no longer carry - carry the previous row across.
+    carried = []
+    if detail_path.exists():
+        scored = {j["canonical"] for j in kept}
+        want = {ln for ln in lines if not ln.startswith("#")} - scored
         for line in detail_path.read_text().splitlines():
             parts = line.rstrip("\n").split("\t")
-            if len(parts) > 7 and parts[7] in urls:
-                manual_rows.append(line.rstrip("\n"))
+            if len(parts) > 7 and parts[7] in want:
+                want.discard(parts[7])
+                # rows written before the work_auth column existed, and
+                # hand-added rows, had no posting body fetched for them
+                if len(parts) < 9:
+                    parts.append("not-checked")
+                while len(parts) < 10:
+                    parts.append("")
+                carried.append("\t".join(parts))
+        if want:
+            log(f"note: {len(want)} link(s) in {out_path.name} have no row in "
+                f"the review table (added outside the engine)")
     detail_path.write_text(f"# generated {stamp}\n" + header
-                           + "\n".join(rows + manual_rows) + "\n")
+                           + "\n".join(rows + carried) + "\n")
 
     log(f"\nwrote {len(new_rows)} new links ({len(lines)} rows total) -> {out_path}")
     log(f"review table -> {detail_path}")
@@ -814,6 +907,13 @@ def main(argv=None):
     p.add_argument("--ignore-language-barrier", action="store_true",
                    help="do not filter on language requirements, even when the "
                         "profile lists the languages you speak")
+    p.add_argument("--work-auth", choices=("flag", "drop"), default="flag",
+                   help="what to do with a posting that needs work "
+                        "authorisation you do not have, per the profile's "
+                        "work_authorization field: flag (default) keeps it "
+                        "and records why in the review table, drop removes "
+                        "it. With no work_authorization in the profile every "
+                        "posting is kept and merely labelled")
     p.add_argument("--allow-student-jobs", action="store_true",
                    help="also keep roles needing current university enrollment "
                         "(Werkstudent, Pflichtpraktikum, thesis). Internships are "

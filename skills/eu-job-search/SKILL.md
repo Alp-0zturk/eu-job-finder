@@ -73,6 +73,7 @@ Useful flags on `jobfind.py`:
 | `--level any` | no seniority filtering |
 | `--max-years N` | most years of experience a posting may demand (default 1) |
 | `--ignore-language-barrier` | keep postings demanding a language the user does not speak |
+| `--work-auth drop` | remove postings needing work authorisation the user lacks, instead of only labelling them (needs `work_authorization` in the profile) |
 | `--zone europe` | **default** — the whole continent: UK, EU, EEA, Switzerland, Nordics, Balkans, Turkey |
 | `--zone eu+uk` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland + UK |
 | `--zone eea+ch` | EU 27 + Norway, Iceland, Liechtenstein + Switzerland |
@@ -124,6 +125,17 @@ posting is a course, leave it out.
 - default `--mode append` preserves rows already there and appends only new finds, so a
   re-run never shuffles a list the user is halfway through
 - duplicates are removed by canonical URL, with tracking parameters stripped
+**Work authorisation is a harder barrier than any skill gap.** Every posting body is read
+for it and the review table's `work_auth` column says what it found: `needs-own-permit`,
+`no-sponsorship`, `sponsors-visa`, `sponsorship-unclear`, `silent` or `not-checked`, with the
+posting's own words quoted in `work_auth_said`. Nothing is dropped for it unless the profile
+has a `work_authorization` field, because guessing someone's immigration status wrong either
+buries good jobs or hides a hard requirement. When reporting results, say which of the
+user's top matches carry a restriction and quote the line — do not present a `silent` posting
+as one that needs no permit, and do not resolve `sponsorship-unclear` in either direction.
+If the user's right to work is not recorded, ask; do not infer it from their languages or
+nationality.
+
 - `apply_detail.tsv` carries the score, title, company and country for review — put the
   human-readable context there, not in `apply.txt`
 

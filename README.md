@@ -86,7 +86,7 @@ Update your CV, re-run with `--cv`, and the profile is rebuilt before the search
 | File | Contents |
 |---|---|
 | `apply.txt` | the deliverable: one job URL per row, deduplicated, tracking parameters stripped |
-| `apply_detail.tsv` | same postings with score, title, company, country and matched keywords, for review |
+| `apply_detail.tsv` | same postings with score, title, company, country, matched keywords, and what each posting says about work authorisation, for review |
 
 `apply.txt` is append-only by default, so a re-run never reshuffles a list you are working
 through. Use `--mode replace` to rewrite it ranked by relevance.
@@ -156,6 +156,57 @@ Three rules keep it honest:
   line is far more likely loose wording than a real barrier
 
 `--ignore-language-barrier` turns the filter off; `languages_known: {}` has the same effect.
+
+## Work authorisation
+
+A posting that says you must already hold the right to work, or that the employer will not
+sponsor a visa, is a harder barrier than any skill gap — and it is often one line buried
+4,000 characters into the description. Every posting's body is read for it, and the finding
+goes in the review table's last two columns:
+
+| `work_auth` | means |
+|---|---|
+| `needs-own-permit` | you must already hold the right to work there ("a valid work and residence permit is required for non-EU applicants") |
+| `no-sponsorship` | the employer says it will not sponsor ("We do not sponsor visas") |
+| `sponsors-visa` | the employer says it will ("Visa sponsorship: we sponsor visas for the right candidates") |
+| `sponsorship-unclear` | the posting says **both** — read it yourself; see below |
+| `silent` | the body was read and says nothing about it |
+| `not-checked` | no body was ever fetched (links added by hand) |
+
+`work_auth_said` quotes the posting's own words, so you can judge the call without opening
+the page.
+
+Two limits worth knowing:
+
+- **`silent` is not "no permit needed".** About 92% of postings say nothing, and most
+  European employers simply assume you can work there. Silence means the posting is silent.
+- **`sponsorship-unclear` is not a hedge for its own sake.** One employer writes "We do
+  sponsor visas! However, we aren't able to successfully sponsor visas for every role";
+  another writes "we are not able to offer visa sponsorship for this role … keep an eye on
+  our careers site for opportunities where we are". The first is an offer with a caveat, the
+  second a refusal with a consolation, and no wording reliably separates them. Rather than
+  guess and send you away from an employer that would have sponsored you, the engine says it
+  cannot tell and quotes both halves.
+
+By default **nothing is dropped** for work authorisation — postings are only labelled,
+because guessing someone's immigration status wrong either buries good jobs or hides a hard
+requirement. To have the engine act on it, say where you may already work:
+
+```json
+"work_authorization": ["eu"]
+```
+
+Accepted values are zone names (`eu`, `eea`, `eea+ch`, `eu+uk`, `europe`) and country names,
+in any mix: `["germany", "uk"]`. An empty list, `[]`, means you hold no right to work in
+Europe yet. With the field set, `--work-auth drop` removes postings that rule you out;
+`--work-auth flag` (the default) keeps them and records why. With the field absent, the
+engine only labels, whatever the flag says.
+
+Detection is tested against 146 sentences taken verbatim from live postings
+(`tests/test_work_auth.py`), 84 of which mention "sponsor", "visa" or "permit" in a sense
+that has nothing to do with immigration — an executive sponsor, a sponsored gym membership,
+Amazon Sponsored Products, construction permitting, "where legally permitted", and the
+French *visant*, which contains "visa".
 
 ## Experience level
 
